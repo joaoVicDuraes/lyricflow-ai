@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createLessonService} from './analysis.js';
 const lesson = createLessonService();
-const assets = new Map([['/', 'index.html'], ['/index.html', 'index.html'], ['/style.css','style.css'], ['/app.js','app.js'], ['/lesson.js','lesson.js'], ['/spotify.js','spotify.js']]);
+const assets = new Map([['/', 'index.html'], ['/index.html', 'index.html'], ['/style.css','style.css'], ['/app.js','app.js'], ['/lesson.js','lesson.js'], ['/spotify.js','spotify.js'], ['/game.js','game.js']]);
 const types = {html:'text/html',css:'text/css',js:'text/javascript'};
 const port = Number(process.env.PORT || 4173);
 

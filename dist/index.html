@@ -11,6 +11,14 @@
 <body>
   <header>
     <strong class="brand"><i aria-hidden="true">≋</i> LyricFlow <small>AI</small></strong>
+    <div id="profileHud" class="profileHud" hidden aria-label="Seu progresso">
+      <span id="hudStreak" class="hudPill" title="Dias seguidos estudando">🔥 0d</span>
+      <div class="hudLevel" title="Nível e experiência acumulada">
+        <span id="hudLevelText">Nv. 1</span>
+        <span class="xpTrack"><span id="hudXpFill" class="xpFill"></span></span>
+        <span id="hudXpText">0 XP</span>
+      </div>
+    </div>
     <div class="headActions">
       <button id="change" class="ghost" hidden>Trocar de música</button>
       <button id="logout" class="ghost" hidden>Sair</button>
@@ -53,8 +61,20 @@
     <!-- Tela 3: aula -->
     <section id="screenLesson" class="screen lesson" hidden>
       <div class="trackbar">
-        <img id="trackCover" alt="" class="cover">
-        <div class="trackMeta"><strong id="trackTitle" lang="en"></strong><span id="trackArtist"></span></div>
+        <div class="trackInfo">
+          <img id="trackCover" alt="" class="cover">
+          <div class="trackMeta"><strong id="trackTitle" lang="en"></strong><span id="trackArtist"></span></div>
+        </div>
+        <div id="gameBar" class="gameBar">
+          <div class="lessonProgress" title="Estrofes dominadas nesta música">
+            <span id="progressLabel">0/0</span>
+            <span class="progTrack"><span id="progressFill" class="progFill"></span></span>
+          </div>
+          <span id="livesDisplay" class="hudPill lives" aria-label="Vidas restantes"></span>
+          <span id="comboDisplay" class="hudPill combo" hidden></span>
+          <span id="sessionXp" class="hudPill xpPill">+0 XP</span>
+          <button id="openSummary" class="ghost smallBtn" type="button" hidden>Placar</button>
+        </div>
       </div>
 
       <div class="stage">
@@ -70,12 +90,38 @@
             <div id="stanzaLines" class="stanzaLines" lang="en"></div>
           </div>
           <div class="scrollArea understandPanel">
-            <div class="analysisHead">
-              <span id="analysisScope" class="scopeTag"></span>
-              <button id="backToStanza" class="linklike" type="button" hidden>← Ver a estrofe</button>
+            <div class="panelTabs" role="tablist" aria-label="Modo de estudo">
+              <button id="tabUnderstand" class="tabBtn" type="button" role="tab" aria-selected="true">Entender</button>
+              <button id="tabPractice" class="tabBtn" type="button" role="tab" aria-selected="false">Praticar</button>
             </div>
-            <button id="analyze" class="primary" type="button">Analisar esta estrofe</button>
-            <div id="analysis" class="analysis"></div>
+            <div id="understandView" class="tabPane">
+              <div class="analysisHead">
+                <span id="analysisScope" class="scopeTag"></span>
+                <button id="backToStanza" class="linklike" type="button" hidden>← Ver a estrofe</button>
+              </div>
+              <button id="analyze" class="primary" type="button">Analisar esta estrofe</button>
+              <div id="analysis" class="analysis"></div>
+            </div>
+            <div id="practiceView" class="tabPane" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- placar / resumo da aula -->
+      <div id="summaryOverlay" class="modalOverlay" hidden>
+        <div class="panel summaryCard" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
+          <p class="eyebrow">Resumo da aula</p>
+          <h2 id="summaryTitle">Desempenho na música</h2>
+          <div id="summaryRank" class="rankBadge rank-A">A</div>
+          <div class="summaryGrid">
+            <div class="statBox"><strong id="statAccuracy">0%</strong><span>Precisão</span></div>
+            <div class="statBox"><strong id="statXp">+0 XP</strong><span>XP ganho</span></div>
+            <div class="statBox"><strong id="statCombo">x0</strong><span>Melhor combo</span></div>
+            <div class="statBox"><strong id="statStanzas">0/0</strong><span>Estrofes</span></div>
+          </div>
+          <div class="summaryActions">
+            <button id="closeSummary" class="ghost" type="button">Continuar estudando</button>
+            <button id="summaryChange" class="primary" type="button">Estudar outra música</button>
           </div>
         </div>
       </div>

@@ -78,6 +78,7 @@ function pickBestCandidate(items, track, cleanedTitle, mainArtist) {
 }
 export function createLessonService({request = fetch, key = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+  fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite',
   cacheDir = fileURLToPath(new URL('./.cache/analyses/', import.meta.url))} = {}) {
   const pending = new Map();
   async function fetchRows(track) {
@@ -111,9 +112,9 @@ export function createLessonService({request = fetch, key = process.env.GEMINI_A
   // Monta o contexto (estrofe ou verso) a partir dos textos enviados pelo cliente,
   // que já carregou a letra. Só consulta a LRCLIB se o cliente não mandar o texto.
   async function resolveContext({track, index, byStanza, verses, target, before, after}) {
-    const clean = value => (typeof value === 'string' ? value.trim() : '');
+    const clean = value => (typeof value === 'string' ? value.trim().slice(0, 300) : '');
     if (byStanza) {
-      let group = Array.isArray(verses) ? verses.map(clean).filter(Boolean) : [];
+      let group = Array.isArray(verses) ? verses.slice(0, 12).map(clean).filter(Boolean) : [];
       if (!group.length) {
         const rows = await fetchRows(track);
         group = rows.filter(row => row.stanza === index && row.text).map(row => row.text);
@@ -156,8 +157,8 @@ export function createLessonService({request = fetch, key = process.env.GEMINI_A
     }
     async function generate() {
       let res = await generateWith(model);
-      const alternate = 'gemini-3.5-flash-lite';
-      if (res.status === 503 && model !== alternate) {
+      const alternate = fallbackModel;
+      if (res.status === 503 && alternate && model !== alternate) {
         await res.body?.cancel();
         res = await generateWith(alternate);
       }

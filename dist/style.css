@@ -14,14 +14,26 @@ body{
 
 /* header */
 header{
-  flex:0 0 auto; height:60px; padding:0 clamp(16px,4vw,40px);
-  display:flex; align-items:center; justify-content:space-between;
+  flex:0 0 auto; min-height:60px; padding:8px clamp(16px,4vw,40px);
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
   background:var(--surface); border-bottom:1px solid var(--line);
 }
 .brand{font-size:1.2rem; letter-spacing:-.03em}
 .brand i{color:var(--accent); font-size:1.5rem; vertical-align:-2px}
 .brand small{font-size:.7rem; color:var(--accent); font-weight:700; letter-spacing:.08em}
 .headActions{display:flex; gap:8px}
+.profileHud{display:flex; align-items:center; gap:10px; margin-left:auto}
+.hudPill{
+  display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border-radius:999px;
+  background:var(--bg); border:1px solid var(--line); font-size:.82rem; font-weight:700; white-space:nowrap;
+}
+.hudLevel{
+  display:inline-flex; align-items:center; gap:8px; padding:5px 12px; border-radius:999px;
+  background:var(--accent-soft); border:1px solid #d5dafc; font-size:.82rem; font-weight:700; color:var(--accent);
+}
+.xpTrack,.progTrack{display:inline-block; width:64px; height:7px; border-radius:999px; background:#d9dcf2; overflow:hidden}
+.xpFill,.progFill{display:block; height:100%; width:0; border-radius:999px; background:var(--accent); transition:width .25s ease}
+.progFill{background:var(--ok)}
 
 /* main fills remaining viewport; screens live inside without page scroll */
 main{flex:1 1 auto; min-height:0; display:flex; position:relative}
@@ -71,12 +83,21 @@ code{display:block; margin-top:8px; padding:8px 10px; background:#fff; border:1p
 .result span{color:var(--muted); font-size:.88rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block}
 
 /* ---------- Tela 3: aula (viewport travado) ---------- */
-.lesson{padding:clamp(12px,2.5vh,24px) clamp(16px,4vw,40px); gap:clamp(10px,2vh,18px)}
-.trackbar{flex:0 0 auto; display:flex; align-items:center; gap:12px}
-.trackbar .cover{width:46px; height:46px; border-radius:8px; object-fit:cover; background:var(--line)}
+.lesson{padding:clamp(12px,2.5vh,24px) clamp(16px,4vw,40px); gap:clamp(10px,2vh,18px); position:relative}
+.trackbar{flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
+.trackInfo{display:flex; align-items:center; gap:12px; min-width:0}
+.trackbar .cover{width:46px; height:46px; border-radius:8px; object-fit:cover; background:var(--line); flex:0 0 auto}
 .trackMeta{display:flex; flex-direction:column; line-height:1.25; min-width:0}
 .trackMeta strong{font-size:1.05rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .trackMeta span{color:var(--muted); font-size:.88rem}
+.gameBar{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.lessonProgress{display:inline-flex; align-items:center; gap:8px; font-size:.8rem; font-weight:700; color:var(--muted)}
+.lives{color:#dc2626; background:#fef2f2; border-color:#fecaca}
+.lives.practice{color:var(--accent); background:var(--accent-soft); border-color:#d5dafc}
+.combo{color:#b45309; background:#fffbeb; border-color:#fde68a}
+.xpPill{color:#0b6e4f; background:#e7f8ef; border-color:#bfe8d4}
+.smallBtn{padding:5px 10px; font-size:.8rem}
+.resultScore{margin-left:auto; flex:0 0 auto; padding:4px 10px; border-radius:999px; font-size:.75rem; font-weight:700; background:var(--accent-soft); color:var(--accent)}
 
 /* stage: nav fixa no topo + área de rolagem única (estrofe + análise) */
 .stage{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:10px}
@@ -105,20 +126,69 @@ code{display:block; margin-top:8px; padding:8px 10px; background:#fff; border:1p
 .verse:hover .verseAnalyze, .verseAnalyze:focus-visible, .verseAnalyze:disabled{opacity:1}
 .verseAnalyze:hover:not(:disabled){border-color:var(--accent); background:var(--accent-soft)}
 
-/* coluna de análise */
+/* coluna de análise e prática */
 .understandPanel{display:flex; flex-direction:column; gap:14px}
+.panelTabs{display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:4px; background:var(--surface); border:1px solid var(--line); border-radius:12px}
+.tabBtn{background:transparent; color:var(--muted); padding:9px 12px; border-radius:9px; font-size:.9rem; transition:background .15s, color .15s}
+.tabBtn:hover{color:var(--ink)}
+.tabBtn[aria-selected=true]{background:var(--accent); color:var(--accent-ink)}
+.tabPane{display:flex; flex-direction:column; gap:14px}
 .analysisHead{display:flex; align-items:center; justify-content:space-between; gap:10px}
 .scopeTag{font:700 .72rem/1.3 "Inter"; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .linklike{background:transparent; border:0; color:var(--accent); padding:0; font-size:.85rem; cursor:pointer; white-space:nowrap}
 .linklike:hover{text-decoration:underline}
 .analysis{display:flex; flex-direction:column; gap:14px}
-.analysis section{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
-.analysis h3{margin:0 0 6px; font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(--accent)}
-.analysis p{margin:4px 0}
+.analysis section,.challengeCard{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.analysis h3,.challengeCard h3{margin:0 0 6px; font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(--accent)}
+.analysis p,.challengeCard p{margin:4px 0}
 .badge{display:inline-flex; align-items:center; gap:6px; margin:2px 0 8px; padding:4px 12px; border-radius:999px; font-size:.82rem; font-weight:600; border:1px solid var(--line)}
 .badge.level-cotidiano{background:#e7f8ef; color:#0b6e4f; border-color:#bfe8d4}
 .badge.level-informal{background:#fdf4df; color:#8a6400; border-color:#f3e3b0}
 .badge.level-nicho{background:#fdecec; color:#a62121; border-color:#f3c9c9}
+
+/* desafios gamificados */
+.challengeHead{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap}
+.modeSwitch{display:inline-flex; gap:4px; background:var(--bg); padding:3px; border-radius:8px; border:1px solid var(--line)}
+.modeBtn{background:transparent; color:var(--muted); padding:4px 10px; border-radius:6px; font-size:.75rem}
+.modeBtn[aria-pressed=true]{background:var(--surface); color:var(--accent); box-shadow:0 1px 2px #0001}
+.maskedVerse{font-size:1.15rem; font-weight:700; letter-spacing:-.01em; margin:10px 0 12px; line-height:1.35}
+.challengeTools{display:flex; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap}
+.optionsGrid{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+.optionBtn{
+  padding:11px 12px; background:var(--bg); border:1px solid var(--line); color:var(--ink);
+  border-radius:10px; font-size:.95rem; text-align:center; transition:border-color .15s, background .15s;
+}
+.optionBtn:hover:not(:disabled){border-color:var(--accent); background:var(--accent-soft); color:var(--accent)}
+.optionBtn.is-correct{background:#e7f8ef; border-color:#0f9d6e; color:#0b6e4f}
+.optionBtn.is-wrong{background:#fdecec; border-color:#dc2626; color:#a62121}
+.regOptions{display:flex; flex-direction:column; gap:8px; margin-top:10px}
+.regOptions .optionBtn{text-align:left}
+.typeForm{display:flex; gap:8px}
+.typeForm input{flex:1; min-width:0; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font:inherit}
+.feedbackBox{margin-top:12px; padding:10px 12px; border-radius:10px; font-size:.9rem; font-weight:600}
+.feedbackBox.ok{background:#e7f8ef; color:#0b6e4f; border:1px solid #bfe8d4}
+.feedbackBox.err{background:#fdecec; color:#a62121; border:1px solid #f3c9c9}
+.challengeActions{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap}
+
+/* modal de resumo/placar */
+.modalOverlay{
+  position:absolute; inset:0; background:#1a1b3070; backdrop-filter:blur(4px);
+  display:grid; place-items:center; padding:20px; z-index:20;
+}
+.summaryCard{width:min(460px,100%); padding:28px; text-align:center}
+.rankBadge{
+  width:78px; height:78px; margin:12px auto 18px; border-radius:20px;
+  display:grid; place-items:center; font-size:2.4rem; font-weight:800; letter-spacing:-.04em;
+}
+.rankBadge.rank-S{background:#fef3c7; color:#b45309; border:2px solid #f59e0b}
+.rankBadge.rank-A{background:#eef0ff; color:#4f46e5; border:2px solid #818cf8}
+.rankBadge.rank-B{background:#e7f8ef; color:#0b6e4f; border:2px solid #34d399}
+.rankBadge.rank-C{background:#f1f5f9; color:#475569; border:2px solid #cbd5e1}
+.summaryGrid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px}
+.statBox{background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:12px}
+.statBox strong{display:block; font-size:1.3rem; color:var(--ink)}
+.statBox span{font-size:.8rem; color:var(--muted)}
+.summaryActions{display:flex; gap:10px; justify-content:center; flex-wrap:wrap}
 
 /* player fixo */
 .player{flex:0 0 auto; display:flex; align-items:center; gap:16px; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:10px 16px}
@@ -150,4 +220,6 @@ code{display:block; margin-top:8px; padding:8px 10px; background:#fff; border:1p
   .player{flex-wrap:wrap; gap:10px}
   .timeline{order:3; flex-basis:100%}
   .toggle{margin-left:auto}
+  .profileHud{order:3; width:100%; justify-content:space-between; margin-left:0}
+  .optionsGrid{grid-template-columns:1fr}
 }

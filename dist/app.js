@@ -3,15 +3,24 @@ import {
   login, logout, finishLogin, searchTracks, createPlayer
 } from './spotify.js';
 import {activeIndex} from './lesson.js';
+import {
+  loadProfile, saveProfile, levelFromXp, recordXp, recordTrackScore,
+  createSession, applyAnswer, restoreLives, computeGrade,
+  buildClozeChallenge, checkTypedAnswer
+} from './game.js';
 
 const get = id => document.getElementById(id);
 const screens = {connect:get('screenConnect'), search:get('screenSearch'), lesson:get('screenLesson')};
 function show(name) {
   for (const [key, el] of Object.entries(screens)) el.hidden = key !== name;
-  get('change').hidden = get('logout').hidden = name === 'connect';
+  const connected = name !== 'connect';
+  get('change').hidden = get('logout').hidden = get('profileHud').hidden = !connected;
+  if (connected) renderProfileHud();
 }
 
-// ---------- estado da aula ----------
+// ---------- estado da aula e gamificação ----------
+let profile = loadProfile();
+let session = createSession(0);
 let track = null;        // faixa escolhida {uri,id,title,artist,album,duration,cover}
 let rows = [];           // versos da letra com {start,text,stanza}
 let stanzaIds = [];      // ids de estrofe em ordem
@@ -21,6 +30,12 @@ const cards = new Map();        // análise por id de estrofe
 const verseCards = new Map();   // análise por índice absoluto de verso
 const activeRequests = new Set();  // estrofes em análise
 const verseRequests = new Set();   // versos em análise
+const stanzaSeeds = new Map();     // rotação de versos no desafio por estrofe
+const clozeState = new Map();      // estado do desafio "Complete o verso" por estrofe
+const registerState = new Map();   // estado do quiz de registro por estrofe
+let activeTab = 'understand';      // 'understand' | 'practice'
+let challengeMode = 'choice';      // 'choice' | 'type'
+let summaryAutoShown = false;
 let panelScope = 'stanza';      // 'stanza' ou índice de verso em exibição no painel
 let lessonToken = 0;            // identifica a aula atual; respostas de aulas antigas são descartadas
 let verseStop = null;          // {start, end, armed} para reprodução de "um verso"; null = normal
@@ -90,10 +105,68 @@ function registerBlock(card) {
   section.append(p);
   return section;
 }
+function renderProfileHud() {
+  const info = levelFromXp(profile.xp);
+  get('hudStreak').textContent = '🔥 ' + profile.streak + (profile.streak === 1 ? ' dia' : ' dias');
+  get('hudLevelText').textContent = 'Nv. ' + info.level;
+  get('hudXpFill').style.width = info.pct + '%';
+  get('hudXpText').textContent = info.xp + ' XP';
+}
+function renderGameBar() {
+  const done = session.completedStanzas.size;
+  const total = session.totalStanzas;
+  get('progressLabel').textContent = done + '/' + total;
+  get('progressFill').style.width = (total ? Math.round((done / total) * 100) : 0) + '%';
+  const livesEl = get('livesDisplay');
+  livesEl.classList.toggle('practice', session.practiceMode);
+  livesEl.textContent = session.practiceMode
+    ? 'Modo treino'
+    : '❤️'.repeat(session.lives) + '🤍'.repeat(Math.max(0, session.maxLives - session.lives));
+  const comboEl = get('comboDisplay');
+  comboEl.hidden = session.combo < 2;
+  comboEl.textContent = '🔥 x' + session.combo;
+  get('sessionXp').textContent = '+' + session.xp + ' XP';
+  get('openSummary').hidden = session.correct + session.wrong === 0;
+}
+function awardXp(amount) {
+  if (amount <= 0) return;
+  profile = recordXp(profile, amount);
+  saveProfile(profile);
+  renderProfileHud();
+}
+function submitGameAnswer(isCorrect, opts) {
+  const res = applyAnswer(session, isCorrect, opts);
+  if (res.gained > 0) awardXp(res.gained);
+  if (track?.id && session.correct + session.wrong > 0) {
+    profile = recordTrackScore(profile, track.id, computeGrade(session));
+    saveProfile(profile);
+  }
+  renderGameBar();
+  if (session.totalStanzas > 0 && session.completedStanzas.size >= session.totalStanzas && !summaryAutoShown) {
+    summaryAutoShown = true;
+    openSummary(true);
+  }
+  return res;
+}
+function openSummary(completedAll = false) {
+  const grade = computeGrade(session);
+  get('summaryTitle').textContent = completedAll ? 'Música dominada!' : 'Resumo da aula';
+  const badge = get('summaryRank');
+  badge.textContent = grade.rank;
+  badge.className = 'rankBadge rank-' + grade.rank;
+  get('statAccuracy').textContent = grade.accuracy + '%';
+  get('statXp').textContent = '+' + grade.xp + ' XP';
+  get('statCombo').textContent = 'x' + grade.bestCombo;
+  get('statStanzas').textContent = grade.completed + '/' + grade.total;
+  get('summaryOverlay').hidden = false;
+}
+function closeSummary() { get('summaryOverlay').hidden = true; }
+
 function renderStanza() {
   const id = currentId();
   const lines = linesOf(id);
-  get('stanzaCounter').textContent = 'Estrofe ' + (current + 1) + ' de ' + stanzaIds.length;
+  const doneMark = session.completedStanzas.has(id) ? ' · ✓' : '';
+  get('stanzaCounter').textContent = 'Estrofe ' + (current + 1) + ' de ' + stanzaIds.length + doneMark;
   get('prevStanza').disabled = current === 0;
   get('nextStanza').disabled = current === stanzaIds.length - 1;
 
@@ -124,13 +197,268 @@ function renderStanza() {
     pick.type = 'button';
     pick.title = 'Ver a explicação deste verso';
     pick.textContent = 'Este verso';
-    pick.onclick = () => { panelScope = absolute; renderStanza(); };
+    pick.onclick = () => { activeTab = 'understand'; panelScope = absolute; renderStanza(); };
 
     verse.append(play, pick);
     box.append(verse);
   });
   highlight(lastSeconds);
-  renderUnderstand();
+  renderRightPanel();
+}
+function renderRightPanel() {
+  const id = currentId();
+  const done = session.completedStanzas.has(id);
+  get('tabUnderstand').setAttribute('aria-selected', String(activeTab === 'understand'));
+  get('tabPractice').setAttribute('aria-selected', String(activeTab === 'practice'));
+  get('tabPractice').textContent = done ? 'Praticar ✓' : 'Praticar';
+  get('understandView').hidden = activeTab !== 'understand';
+  get('practiceView').hidden = activeTab !== 'practice';
+  if (activeTab === 'understand') renderUnderstand();
+  else renderPractice();
+}
+function getClozeEntry(id, lines) {
+  if (!clozeState.has(id)) {
+    const seed = stanzaSeeds.get(id) || 0;
+    const challenge = buildClozeChallenge(lines, rows, seed);
+    clozeState.set(id, {challenge, answered:false, correct:false, chosen:'', feedback:''});
+  }
+  return clozeState.get(id);
+}
+function renderPractice() {
+  const container = get('practiceView');
+  container.replaceChildren();
+  if (!stanzaIds.length) return;
+  const id = currentId();
+  const lines = linesOf(id);
+
+  // Sem vidas: oferece recarregar ou seguir em modo treino
+  if (!session.practiceMode && session.lives === 0) {
+    const card = document.createElement('section');
+    card.className = 'challengeCard';
+    const h = document.createElement('h3');
+    h.textContent = 'Suas vidas acabaram';
+    const p = document.createElement('p');
+    p.textContent = 'Recarregue suas 3 vidas (zerando o combo atual) ou continue praticando em Modo Treino sem perder vidas.';
+    const actions = document.createElement('div');
+    actions.className = 'challengeActions';
+    const refill = document.createElement('button');
+    refill.className = 'primary';
+    refill.type = 'button';
+    refill.textContent = 'Recarregar ❤️❤️❤️';
+    refill.onclick = () => { restoreLives(session, {practiceMode:false}); renderGameBar(); renderPractice(); };
+    const free = document.createElement('button');
+    free.className = 'ghost';
+    free.type = 'button';
+    free.textContent = 'Modo treino';
+    free.onclick = () => { restoreLives(session, {practiceMode:true}); renderGameBar(); renderPractice(); };
+    actions.append(refill, free);
+    card.append(h, p, actions);
+    container.append(card);
+    return;
+  }
+
+  // Card 1: Complete o verso (LyricsTraining)
+  const entry = getClozeEntry(id, lines);
+  if (entry.challenge) {
+    const ch = entry.challenge;
+    const card = document.createElement('section');
+    card.className = 'challengeCard';
+
+    const head = document.createElement('div');
+    head.className = 'challengeHead';
+    const h = document.createElement('h3');
+    h.textContent = 'Complete o verso (+20 XP)';
+    const switcher = document.createElement('div');
+    switcher.className = 'modeSwitch';
+    for (const [mode, label] of [['choice', 'Alternativas'], ['type', 'Digitar']]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'modeBtn';
+      btn.textContent = label;
+      btn.setAttribute('aria-pressed', String(challengeMode === mode));
+      btn.onclick = () => { challengeMode = mode; renderPractice(); };
+      switcher.append(btn);
+    }
+    head.append(h, switcher);
+
+    const verseP = document.createElement('p');
+    verseP.className = 'maskedVerse';
+    verseP.lang = 'en';
+    verseP.textContent = entry.answered ? ch.originalLine : ch.maskedLine;
+
+    const tools = document.createElement('div');
+    tools.className = 'challengeTools';
+    const listen = document.createElement('button');
+    listen.type = 'button';
+    listen.className = 'ghost smallBtn';
+    listen.textContent = '▶ Ouvir este verso';
+    listen.disabled = !player?.ready;
+    listen.onclick = () => {
+      const abs = rows.indexOf(ch.row);
+      if (abs >= 0) playVerse(abs, ch.row.start);
+    };
+    tools.append(listen);
+    card.append(head, verseP, tools);
+
+    const resolveCloze = value => {
+      if (entry.answered) return;
+      const ok = checkTypedAnswer(value, ch.answer);
+      entry.answered = true;
+      entry.correct = ok;
+      entry.chosen = value;
+      const res = submitGameAnswer(ok, {baseXp:20, stanzaId:id, kind:'cloze'});
+      entry.feedback = ok
+        ? 'Mandou bem! +' + res.gained + ' XP' + (res.combo >= 2 ? ' (Combo x' + res.combo + ')' : '')
+        : 'Quase! A palavra certa era "' + ch.answer + '".' + (session.practiceMode ? '' : ' (-1 ❤️)');
+      renderStanza();
+    };
+
+    if (!entry.answered) {
+      if (challengeMode === 'choice') {
+        const grid = document.createElement('div');
+        grid.className = 'optionsGrid';
+        for (const opt of ch.options) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'optionBtn';
+          btn.lang = 'en';
+          btn.textContent = opt;
+          btn.onclick = () => resolveCloze(opt);
+          grid.append(btn);
+        }
+        card.append(grid);
+      } else {
+        const form = document.createElement('form');
+        form.className = 'typeForm';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.placeholder = 'Digite a palavra que falta…';
+        input.setAttribute('aria-label', 'Palavra que falta no verso');
+        const send = document.createElement('button');
+        send.type = 'submit';
+        send.className = 'primary';
+        send.textContent = 'Verificar';
+        form.onsubmit = event => {
+          event.preventDefault();
+          if (input.value.trim()) resolveCloze(input.value);
+        };
+        form.append(input, send);
+        card.append(form);
+      }
+    } else {
+      if (challengeMode === 'choice') {
+        const grid = document.createElement('div');
+        grid.className = 'optionsGrid';
+        for (const opt of ch.options) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'optionBtn';
+          btn.disabled = true;
+          btn.lang = 'en';
+          btn.textContent = opt;
+          if (checkTypedAnswer(opt, ch.answer)) btn.classList.add('is-correct');
+          else if (checkTypedAnswer(opt, entry.chosen)) btn.classList.add('is-wrong');
+          grid.append(btn);
+        }
+        card.append(grid);
+      }
+      const fb = document.createElement('div');
+      fb.className = 'feedbackBox ' + (entry.correct ? 'ok' : 'err');
+      fb.textContent = entry.feedback;
+      const actions = document.createElement('div');
+      actions.className = 'challengeActions';
+      const another = document.createElement('button');
+      another.type = 'button';
+      another.className = 'ghost smallBtn';
+      another.textContent = 'Outro verso';
+      another.onclick = () => {
+        stanzaSeeds.set(id, (stanzaSeeds.get(id) || 0) + 1);
+        clozeState.delete(id);
+        renderPractice();
+      };
+      actions.append(another);
+      if (current < stanzaIds.length - 1) {
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'primary smallBtn';
+        nextBtn.textContent = 'Próxima estrofe ›';
+        nextBtn.onclick = () => navigateStanza(1);
+        actions.append(nextBtn);
+      } else if (session.correct + session.wrong > 0) {
+        const scoreBtn = document.createElement('button');
+        scoreBtn.type = 'button';
+        scoreBtn.className = 'primary smallBtn';
+        scoreBtn.textContent = 'Ver placar';
+        scoreBtn.onclick = () => openSummary(session.completedStanzas.size >= session.totalStanzas);
+        actions.append(scoreBtn);
+      }
+      card.append(fb, actions);
+    }
+    container.append(card);
+  }
+
+  // Card 2: Quiz de Registro usando o Raio-X do Gemini (+25 XP)
+  const regCard = document.createElement('section');
+  regCard.className = 'challengeCard';
+  const rh = document.createElement('h3');
+  rh.textContent = 'Quiz de registro · Raio-X (+25 XP)';
+  regCard.append(rh);
+
+  const aiCard = cards.get(id);
+  if (!aiCard) {
+    const p = document.createElement('p');
+    p.textContent = 'Gere o Raio-X desta estrofe com o Gemini para liberar o desafio de registro (cotidiano, informal ou nicho).';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'ghost smallBtn';
+    go.textContent = activeRequests.has(id) ? 'Analisando…' : 'Analisar estrofe agora';
+    go.disabled = activeRequests.has(id);
+    go.onclick = () => { activeTab = 'understand'; panelScope = 'stanza'; renderRightPanel(); get('analyze').click(); };
+    regCard.append(p, go);
+  } else {
+    const rState = registerState.get(id) || {answered:false, correct:false, chosen:'', feedback:''};
+    const q = document.createElement('p');
+    q.textContent = 'Em qual nível de registro a expressão central desta estrofe se encaixa melhor?';
+    regCard.append(q);
+    const list = document.createElement('div');
+    list.className = 'regOptions';
+    for (const [key, meta] of Object.entries(LEVELS)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'optionBtn';
+      btn.textContent = meta.dot + ' ' + meta.label + ' — ' + meta.hint;
+      btn.disabled = rState.answered;
+      if (rState.answered) {
+        if (key === aiCard.nivel) btn.classList.add('is-correct');
+        else if (key === rState.chosen) btn.classList.add('is-wrong');
+      } else {
+        btn.onclick = () => {
+          const ok = key === aiCard.nivel;
+          const res = submitGameAnswer(ok, {baseXp:25, stanzaId:id, kind:'register'});
+          registerState.set(id, {
+            answered:true, correct:ok, chosen:key,
+            feedback: ok
+              ? 'Exato! +' + res.gained + ' XP' + (res.combo >= 2 ? ' (Combo x' + res.combo + ')' : '')
+              : 'O registro principal é ' + (LEVELS[aiCard.nivel]?.label || aiCard.nivel) + '.' + (session.practiceMode ? '' : ' (-1 ❤️)')
+          });
+          renderStanza();
+        };
+      }
+      list.append(btn);
+    }
+    regCard.append(list);
+    if (rState.answered) {
+      const fb = document.createElement('div');
+      fb.className = 'feedbackBox ' + (rState.correct ? 'ok' : 'err');
+      fb.textContent = rState.feedback;
+      const explain = document.createElement('p');
+      explain.textContent = aiCard.registro;
+      regCard.append(fb, explain);
+    }
+  }
+  container.append(regCard);
 }
 function analysisCards(card) {
   return [
@@ -201,6 +529,12 @@ function navigateStanza(delta) {
 get('prevStanza').onclick = () => navigateStanza(-1);
 get('nextStanza').onclick = () => navigateStanza(1);
 get('backToStanza').onclick = () => { panelScope = 'stanza'; renderUnderstand(); };
+get('tabUnderstand').onclick = () => { activeTab = 'understand'; renderRightPanel(); };
+get('tabPractice').onclick = () => { activeTab = 'practice'; renderRightPanel(); };
+get('openSummary').onclick = () => openSummary(session.completedStanzas.size >= session.totalStanzas && session.totalStanzas > 0);
+get('closeSummary').onclick = () => closeSummary();
+get('summaryOverlay').onclick = event => { if (event.target === get('summaryOverlay')) closeSummary(); };
+get('summaryChange').onclick = () => { closeSummary(); player?.pause().catch(() => {}); show('search'); get('searchInput').focus(); };
 function refreshStanza() { renderStanza(); }
 
 // ---------- sincronização com o player ----------
@@ -277,7 +611,9 @@ get('analyze').onclick = async () => {
     if (token !== lessonToken) return; // aula trocou; descarta
     if (!res.ok) throw Error(value.error || 'Não foi possível analisar a estrofe.');
     if (!Array.isArray(value.linhas)) throw Error('Resposta incompleta. Tente novamente.');
+    const isNew = !cards.has(id);
     cards.set(id, value);
+    if (isNew) { session.xp += 10; awardXp(10); renderGameBar(); }
     get('stageStatus').textContent = '';
   } catch (error) {
     if (token === lessonToken) get('stageStatus').textContent = error.message;
@@ -334,12 +670,16 @@ async function loadLyrics() {
     stanzaIds = [...new Set(rows.filter(r => r.text && Number.isInteger(r.stanza)).map(r => r.stanza))].sort((a,b)=>a-b);
     if (!stanzaIds.length) throw Error('Esta música não tem letra sincronizada disponível.');
     current = 0;
+    session = createSession(stanzaIds.length);
+    renderGameBar();
     get('stageStatus').textContent = '';
     renderStanza();
     return true;
   } catch (error) {
     if (token !== lessonToken) return false;
     rows = []; stanzaIds = [];
+    session = createSession(0);
+    renderGameBar();
     get('stanzaLines').replaceChildren();
     get('stanzaCounter').textContent = '';
     get('stageStatus').textContent = error.message + ' Tente outra música.';
@@ -353,14 +693,17 @@ function clearLessonView() {
   stanzaIds = [];
   current = 0;
   lastSeconds = -1;
+  closeSummary();
   get('stanzaLines').replaceChildren();
   get('stanzaCounter').textContent = '';
   get('analysis').replaceChildren();
+  get('practiceView').replaceChildren();
   get('analysisScope').textContent = '';
   get('backToStanza').hidden = true;
   get('analyze').hidden = true;
   get('prevStanza').disabled = true;
   get('nextStanza').disabled = true;
+  renderGameBar();
 }
 function safeImageUrl(url) {
   return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
@@ -369,10 +712,16 @@ async function selectTrack(chosen) {
   const token = ++lessonToken; // invalida respostas pendentes da aula anterior
   track = chosen;
   verseStop = null;
+  session = createSession(0);
   cards.clear();
   verseCards.clear();
   activeRequests.clear();
   verseRequests.clear();
+  stanzaSeeds.clear();
+  clozeState.clear();
+  registerState.clear();
+  summaryAutoShown = false;
+  activeTab = 'understand';
   panelScope = 'stanza';
   clearLessonView();
   const cover = safeImageUrl(chosen.cover);
@@ -391,7 +740,11 @@ async function connectPlayer() {
     player = await createPlayer({
       onPosition: (seconds, playing, position, duration) => { onPosition(seconds, playing); if (position != null) updateTimeline(position, duration); },
       onStatus: text => { if (text) get('stageStatus').textContent = text; },
-      onReady: ready => { get('play').disabled = !ready; if (ready && get('stageStatus').textContent.includes('player')) get('stageStatus').textContent = ''; },
+      onReady: ready => {
+        get('play').disabled = !ready;
+        if (ready && get('stageStatus').textContent.includes('player')) get('stageStatus').textContent = '';
+        if (activeTab === 'practice') renderPractice();
+      },
       onPlaying: playing => { get('play').dataset.playing = String(playing); }
     });
   } catch (error) { get('stageStatus').textContent = 'Player indisponível: ' + error.message; }
@@ -424,6 +777,13 @@ get('searchForm').onsubmit = async event => {
       span.textContent = item.artist + (item.album ? ' · ' + item.album : '');
       meta.append(strong, span);
       btn.append(img, meta);
+      const saved = profile.tracks?.[item.id];
+      if (saved?.rank) {
+        const score = document.createElement('span');
+        score.className = 'resultScore';
+        score.textContent = 'Rank ' + saved.rank + ' · ' + saved.accuracy + '%';
+        btn.append(score);
+      }
       btn.onclick = () => selectTrack(item);
       li.append(btn);
       get('results').append(li);

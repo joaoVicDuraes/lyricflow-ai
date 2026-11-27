@@ -89,3 +89,19 @@ test('usa fallback /api/search da LRCLIB quando /api/get falha em faixa remaster
   assert.equal(urls.length, 2);
   assert.deepEqual(rows.map(r => r.text), ['Right version', 'Second line']);
 });
+test('usa fallbackModel configurável quando o modelo principal retorna 503', async t => {
+  const cacheDir = await mkdtemp(join(tmpdir(),'lyricflow-'));
+  t.after(() => rm(cacheDir,{recursive:true,force:true}));
+  const calledModels = [];
+  const card = {sentido:'S',escuta:'E',registro:'R',nivel:'cotidiano',exemplos:['A — a','B — b']};
+  const request = async url => {
+    calledModels.push(url);
+    if (calledModels.length === 1) return new Response(null, {status:503});
+    return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(card)}]}}]});
+  };
+  const service = createLessonService({request,key:'fixture',model:'primary-model',fallbackModel:'custom-fallback',cacheDir});
+  const res = await service.analyze({track:demo, index:0, byStanza:false, target:'Hello world'});
+  assert.deepEqual(res, card);
+  assert.ok(calledModels[0].includes('primary-model'));
+  assert.ok(calledModels[1].includes('custom-fallback'));
+});
