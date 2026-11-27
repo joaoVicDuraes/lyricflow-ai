@@ -57,6 +57,39 @@ export interface TrackScore {
   completed: number;
   total: number;
   updatedAt: string;
+  title?: string;
+  artist?: string;
+  cover?: string;
+  uri?: string;
+  album?: string;
+  duration?: number;
+}
+
+export interface TrailStageProgress {
+  rank: Rank;
+  accuracy: number;
+  stars: number;
+  completedAt: string;
+}
+
+export interface TrailStage {
+  id: string;
+  order: number;
+  title: string;
+  artist: string;
+  focus: string;
+  levelLabel: string;
+  minAccuracy: number;
+  searchQuery: string;
+}
+
+export interface Trail {
+  id: string;
+  name: string;
+  subtitle: string;
+  badge: string;
+  lockedPro?: boolean;
+  stages: TrailStage[];
 }
 
 export interface UserProfile {
@@ -64,6 +97,7 @@ export interface UserProfile {
   streak: number;
   lastStudyDate: string;
   tracks: Record<string, TrackScore>;
+  trailProgress: Record<string, TrailStageProgress>;
 }
 
 export interface GameSession {
@@ -106,4 +140,64 @@ export interface ClozeChallenge {
   maskedLine: string;
   answer: string;
   options: string[];
+}
+
+export type LessonPhase = 'reading' | 'listening' | 'speaking' | 'writing';
+
+export type LessonExerciseKind =
+  | 'reading-order'
+  | 'reading-cloze'
+  | 'listening-cloze'
+  | 'listening-match'
+  | 'speaking-repeat'
+  | 'speaking-phrase'
+  | 'writing-fill'
+  | 'writing-dictation';
+
+export interface AudioClipWindow {
+  start: number;
+  end: number;
+  rawStart: number;
+  rawEnd: number;
+  paddingSec: number;
+}
+
+export interface ScoreFactor {
+  label: string;
+  delta: number;
+}
+
+export interface ScoredExcerpt {
+  rowIndex: number;
+  row: LyricRow;
+  score: number;
+  wordCount: number;
+  occurrences: number;
+  breakdown: ScoreFactor[];
+  clip: AudioClipWindow;
+}
+
+export interface LessonExercise {
+  id: string;
+  round: number;
+  phase: LessonPhase;
+  kind: LessonExerciseKind;
+  prompt: string;
+  rowIndex: number;
+  originalLine: string;
+  clip: AudioClipWindow;
+  excerptScore: number;
+  excerptBreakdown: ScoreFactor[];
+  maskedLine?: string;
+  answer: string;
+  options?: string[];
+  tokens?: string[];
+  highlightPhrase?: string;
+}
+
+export interface TextMatchEvaluation {
+  passed: boolean;
+  accuracy: number;
+  matchedWords: number;
+  totalWords: number;
 }

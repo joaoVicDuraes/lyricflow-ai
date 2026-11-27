@@ -12,13 +12,13 @@ export const LEVELS: Record<RegisterLevel, LevelMeta> = {
     dot: '🟢',
     label: 'Cotidiano geral',
     hint: 'Uso seguro e natural no dia a dia.',
-    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200'
+    badgeClass: 'bg-brand-mint/15 text-brand-deep-teal border-brand-mint/50'
   },
   informal: {
     dot: '🟡',
     label: 'Informal / jovem',
     hint: 'Amigos, redes sociais e ambientes descontraídos.',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200'
+    badgeClass: 'bg-brand-azure/12 text-brand-ocean border-brand-azure/40'
   },
   nicho: {
     dot: '🔴',

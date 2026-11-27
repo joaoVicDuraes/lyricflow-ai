@@ -1,27 +1,33 @@
-import {Flame, LogOut, Music2, Sparkles} from 'lucide-react';
+import {Compass, Flame, LogOut, Sparkles} from 'lucide-react';
 import {levelFromXp, type UserProfile} from '@lyricflow/shared';
 
 interface HeaderProps {
   connected: boolean;
-  showChangeTrack: boolean;
+  showBackToHub: boolean;
   profile: UserProfile;
-  onChangeTrack: () => void;
+  onBackToHub: () => void;
   onLogout: () => void;
 }
 
-export function Header({connected, showChangeTrack, profile, onChangeTrack, onLogout}: HeaderProps) {
+export function Header({connected, showBackToHub, profile, onBackToHub, onLogout}: HeaderProps) {
   const info = levelFromXp(profile.xp);
 
   return (
-    <header className="flex-none min-h-[60px] px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-3 bg-white border-b border-slate-200">
-      <div className="flex items-center gap-2 font-bold text-lg tracking-tight text-slate-900">
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
+    <header className="flex-none min-h-[64px] px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 bg-brand-navy text-white border-b border-white/10 shadow-sm">
+      <button
+        type="button"
+        onClick={connected && showBackToHub ? onBackToHub : undefined}
+        className={`flex items-center gap-2.5 font-extrabold text-lg tracking-tight text-white ${
+          connected && showBackToHub ? 'cursor-pointer hover:opacity-90' : 'cursor-default'
+        }`}
+      >
+        <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-royal via-brand-azure to-brand-aqua text-white shadow-sm">
           <Sparkles className="h-4 w-4" />
         </span>
         <span>
-          LyricFlow <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-600">AI</span>
+          LyricFlow <span className="text-xs font-extrabold uppercase tracking-widest text-brand-aqua">AI</span>
         </span>
-      </div>
+      </button>
 
       {connected && (
         <div
@@ -29,45 +35,45 @@ export function Header({connected, showChangeTrack, profile, onChangeTrack, onLo
           aria-label="Seu progresso"
         >
           <span
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-amber-300 text-xs font-bold whitespace-nowrap"
             title="Dias seguidos estudando"
           >
-            <Flame className="h-3.5 w-3.5 text-amber-500" />
+            <Flame className="h-3.5 w-3.5 text-amber-400" />
             {profile.streak} {profile.streak === 1 ? 'dia' : 'dias'}
           </span>
 
           <div
-            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-white text-xs font-bold whitespace-nowrap"
             title="Nível e experiência acumulada"
           >
-            <span>Nv. {info.level}</span>
-            <span className="inline-block w-16 h-1.5 rounded-full bg-indigo-200 overflow-hidden">
+            <span className="text-brand-aqua">Nv. {info.level}</span>
+            <span className="inline-block w-16 h-1.5 rounded-full bg-white/20 overflow-hidden">
               <span
-                className="block h-full rounded-full bg-indigo-600 transition-all duration-300"
+                className="block h-full rounded-full bg-gradient-to-r from-brand-aqua to-brand-mint transition-all duration-300"
                 style={{width: `${info.pct}%`}}
               />
             </span>
-            <span>{info.xp} XP</span>
+            <span className="text-white/90">{info.xp} XP</span>
           </div>
         </div>
       )}
 
       {connected && (
         <div className="flex items-center gap-2 order-2 sm:order-3">
-          {showChangeTrack && (
+          {showBackToHub && (
             <button
               type="button"
-              onClick={onChangeTrack}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300 text-sm font-semibold cursor-pointer transition-colors"
+              onClick={onBackToHub}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors"
             >
-              <Music2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Trocar de música</span>
+              <Compass className="h-4 w-4 text-brand-aqua" />
+              <span className="hidden sm:inline">Hub / Trilhas</span>
             </button>
           )}
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300 text-sm font-semibold cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-white/80 hover:text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors"
           >
             <LogOut className="h-4 w-4" />
             <span>Sair</span>

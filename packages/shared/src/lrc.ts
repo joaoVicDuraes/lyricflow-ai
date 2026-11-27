@@ -1,4 +1,6 @@
-import type {LyricRow} from './types.js';
+import type {AudioClipWindow, LyricRow} from './types.js';
+
+export const AUDIO_CLIP_PADDING_SEC = 1;
 
 export function parseLrc(source: string): LyricRow[] {
   const rows: LyricRow[] = [];
@@ -17,6 +19,30 @@ export function activeIndex(rows: LyricRow[], seconds: number): number {
     if (rows[i].start <= seconds) return i;
   }
   return -1;
+}
+
+// Calcula a janela de áudio de um verso garantindo folga de 1s antes e 1s depois,
+// evitando que qualquer palavra comece ou termine cortada.
+export function computeClipWindow(
+  rows: LyricRow[],
+  absoluteIndex: number,
+  trackDuration = 0,
+  paddingSec = AUDIO_CLIP_PADDING_SEC
+): AudioClipWindow {
+  const safePadding = Math.max(0, Number(paddingSec) || 0);
+  const rawStart = Math.max(0, rows[absoluteIndex]?.start ?? 0);
+  let rawEnd = Number.isFinite(trackDuration) && trackDuration > rawStart ? trackDuration : rawStart + 4;
+  for (let i = absoluteIndex + 1; i < rows.length; i++) {
+    if (rows[i].text && rows[i].start > rawStart) {
+      rawEnd = rows[i].start;
+      break;
+    }
+  }
+  const start = Math.max(0, Number((rawStart - safePadding).toFixed(3)));
+  const paddedEnd = Number((rawEnd + safePadding).toFixed(3));
+  const end =
+    Number.isFinite(trackDuration) && trackDuration > 0 ? Math.min(trackDuration, paddedEnd) : paddedEnd;
+  return {start, end, rawStart, rawEnd, paddingSec: safePadding};
 }
 
 // Quebra estrofes com mais de `max` versos em sub-blocos de até `max`,

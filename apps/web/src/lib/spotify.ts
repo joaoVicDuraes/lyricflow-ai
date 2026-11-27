@@ -36,6 +36,7 @@ interface SpotifyPlayerState {
 
 interface SpotifySdkPlayer {
   addListener(event: string, cb: (payload: Record<string, unknown>) => void): void;
+  removeListener?(event: string, cb?: (payload: Record<string, unknown>) => void): void;
   connect(): Promise<boolean>;
   disconnect(): void;
   activateElement(): Promise<void>;
@@ -62,6 +63,7 @@ export interface PlayerCallbacks {
   onStatus?: (text: string) => void;
   onReady?: (ready: boolean) => void;
   onPlaying?: (playing: boolean) => void;
+  timeoutMs?: number;
 }
 
 export interface SpotifyController {
@@ -69,6 +71,7 @@ export interface SpotifyController {
   toggle(track: Track): Promise<void>;
   pause(): Promise<void>;
   seek(track: Track, seconds: number): Promise<void>;
+  destroy(): void;
   disconnect(): void;
 }
 
@@ -121,24 +124,35 @@ function storeSession(clientId: string, data: TokenResponse, previousRefresh?: s
   return session.access;
 }
 
-export async function finishLogin(): Promise<void> {
+let finishingPromise: Promise<void> | undefined;
+
+export function finishLogin(): Promise<void> {
+  if (finishingPromise) return finishingPromise;
   const query = new URLSearchParams(location.search);
-  if (!query.has('code') && !query.has('error')) return;
+  if (!query.has('code') && !query.has('error')) return Promise.resolve();
   const pending = read<PendingLogin>(pendingKey);
   sessionStorage.removeItem(pendingKey);
   history.replaceState(null, '', location.pathname);
-  if (!pending || query.get('state') !== pending.state) {
-    throw new Error('Retorno de login inválido. Inicie uma nova conexão.');
-  }
-  if (query.has('error')) throw new Error('A autorização foi cancelada. Você pode tentar novamente.');
-  const data = await exchange({
-    grant_type: 'authorization_code',
-    code: query.get('code') || '',
-    client_id: pending.clientId,
-    code_verifier: pending.verifier,
-    redirect_uri: redirect()
+
+  const run = (async () => {
+    if (!pending || query.get('state') !== pending.state) {
+      throw new Error('Retorno de login inválido. Inicie uma nova conexão.');
+    }
+    if (query.has('error')) throw new Error('A autorização foi cancelada. Você pode tentar novamente.');
+    const data = await exchange({
+      grant_type: 'authorization_code',
+      code: query.get('code') || '',
+      client_id: pending.clientId,
+      code_verifier: pending.verifier,
+      redirect_uri: redirect()
+    });
+    storeSession(pending.clientId, data);
+  })();
+
+  finishingPromise = run.finally(() => {
+    finishingPromise = undefined;
   });
-  storeSession(pending.clientId, data);
+  return finishingPromise;
 }
 
 let refreshing: Promise<string> | undefined;
@@ -238,23 +252,89 @@ export function login(clientId: string): Promise<void> {
 }
 
 export function logout(): void {
+  finishingPromise = undefined;
+  refreshing = undefined;
   sessionStorage.removeItem(authKey);
   sessionStorage.removeItem(pendingKey);
   location.replace(redirect());
 }
 
+const DEFAULT_PLAYER_TIMEOUT_MS = 15_000;
+
 export async function createPlayer(callbacks: PlayerCallbacks = {}): Promise<SpotifyController> {
-  const {onPosition = () => {}, onStatus = () => {}, onReady = () => {}, onPlaying = () => {}} = callbacks;
+  const {
+    onPosition = () => {},
+    onStatus = () => {},
+    onReady = () => {},
+    onPlaying = () => {},
+    timeoutMs = DEFAULT_PLAYER_TIMEOUT_MS
+  } = callbacks;
+
   let sdk: SpotifySdkPlayer | undefined;
   let device: string | null = null;
   let state: SpotifyPlayerState | null = null;
   let updatedAt = 0;
   let currentUri: string | null = null;
+  let destroyed = false;
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  let initTimeout: ReturnType<typeof setTimeout> | undefined;
+  let scriptEl: HTMLScriptElement | undefined;
+  let sdkReadyHook: (() => void) | undefined;
+  const registeredListeners: Array<[string, (payload: Record<string, unknown>) => void]> = [];
 
   const matches = () =>
     Boolean(state?.track_window?.current_track?.uri && state.track_window.current_track.uri === currentUri);
 
+  const clearSdkReadyHook = () => {
+    if (sdkReadyHook && typeof window !== 'undefined' && window.onSpotifyWebPlaybackSDKReady === sdkReadyHook) {
+      try {
+        delete window.onSpotifyWebPlaybackSDKReady;
+      } catch {
+        window.onSpotifyWebPlaybackSDKReady = undefined;
+      }
+    }
+    sdkReadyHook = undefined;
+  };
+
+  const cleanup = () => {
+    if (destroyed) return;
+    destroyed = true;
+    if (initTimeout !== undefined) {
+      clearTimeout(initTimeout);
+      initTimeout = undefined;
+    }
+    if (ticker !== undefined) {
+      clearInterval(ticker);
+      ticker = undefined;
+    }
+    clearSdkReadyHook();
+    if (scriptEl) {
+      scriptEl.onerror = null;
+      scriptEl = undefined;
+    }
+    if (sdk) {
+      for (const [event, handler] of registeredListeners) {
+        try {
+          sdk.removeListener?.(event, handler);
+        } catch {
+          // ignore listener removal errors during teardown
+        }
+      }
+      registeredListeners.length = 0;
+      try {
+        sdk.disconnect();
+      } catch {
+        // ignore disconnect errors during teardown
+      }
+      sdk = undefined;
+    }
+    device = null;
+    state = null;
+    currentUri = null;
+  };
+
   function updateProgress() {
+    if (destroyed) return;
     const current = matches() ? state : null;
     const duration = current?.duration || 0;
     const position = current
@@ -262,25 +342,46 @@ export async function createPlayer(callbacks: PlayerCallbacks = {}): Promise<Spo
       : 0;
     onPosition(current && position < duration ? position / 1000 : -1, Boolean(current && !current.paused), position, duration);
   }
-  const ticker = setInterval(updateProgress, 150);
+
+  const listen = (event: string, cb: (payload: Record<string, unknown>) => void) => {
+    if (!sdk) return;
+    const guarded = (payload: Record<string, unknown>) => {
+      if (destroyed) return;
+      cb(payload);
+    };
+    registeredListeners.push([event, guarded]);
+    sdk.addListener(event, guarded);
+  };
 
   await new Promise<void>((resolve, reject) => {
     let settled = false;
     const succeed = () => {
-      if (!settled) {
-        settled = true;
-        resolve();
+      if (settled) return;
+      settled = true;
+      if (initTimeout !== undefined) {
+        clearTimeout(initTimeout);
+        initTimeout = undefined;
       }
+      resolve();
     };
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
-      clearInterval(ticker);
-      sdk?.disconnect();
+      cleanup();
       reject(err);
     };
 
+    if (timeoutMs > 0) {
+      initTimeout = setTimeout(() => {
+        const text = 'Tempo esgotado ao conectar o player do Spotify. Recarregue a página para tentar novamente.';
+        if (!destroyed) onStatus(text);
+        fail(new Error(text));
+      }, timeoutMs);
+    }
+
     const initSdk = () => {
+      clearSdkReadyHook();
+      if (destroyed) return;
       const PlayerCtor = window.Spotify?.Player;
       if (!PlayerCtor) {
         fail(new Error('SDK do Spotify indisponível.'));
@@ -290,48 +391,62 @@ export async function createPlayer(callbacks: PlayerCallbacks = {}): Promise<Spo
         name: 'LyricFlow AI',
         volume: 0.65,
         getOAuthToken: cb => {
+          if (destroyed) return;
           accessToken()
-            .then(cb)
-            .catch((err: Error) => onStatus(err.message));
+            .then(token => {
+              if (!destroyed) cb(token);
+            })
+            .catch((err: Error) => {
+              if (!destroyed) onStatus(err.message);
+            });
         }
       });
-      sdk.addListener('ready', payload => {
+      listen('ready', payload => {
         device = String(payload.device_id || '');
+        if (initTimeout !== undefined) {
+          clearTimeout(initTimeout);
+          initTimeout = undefined;
+        }
+        if (ticker === undefined) {
+          ticker = setInterval(updateProgress, 150);
+        }
         onReady(true);
         onStatus('');
         succeed();
       });
-      sdk.addListener('not_ready', () => {
+      listen('not_ready', () => {
         device = null;
         state = null;
         onReady(false);
         onPlaying(false);
         onStatus('Dispositivo desconectado. Recarregue a página para reconectar.');
       });
-      sdk.addListener('player_state_changed', value => {
+      listen('player_state_changed', value => {
         state = value as unknown as SpotifyPlayerState;
         updatedAt = performance.now();
         onPlaying(matches() && !state.paused);
         updateProgress();
       });
       for (const event of ['initialization_error', 'account_error', 'authentication_error']) {
-        sdk.addListener(event, payload => {
+        listen(event, payload => {
           const text = 'Spotify: ' + String(payload.message || 'erro de autenticação');
           onStatus(text);
           fail(new Error(text));
         });
       }
-      sdk.addListener('playback_error', payload => onStatus('Spotify: ' + String(payload.message || 'erro de reprodução')));
-      sdk.addListener('autoplay_failed', () => onStatus('Clique em tocar para liberar o áudio nesta aba.'));
+      listen('playback_error', payload => onStatus('Spotify: ' + String(payload.message || 'erro de reprodução')));
+      listen('autoplay_failed', () => onStatus('Clique em tocar para liberar o áudio nesta aba.'));
       sdk
         .connect()
         .then(ok => {
+          if (destroyed) return;
           if (!ok) {
             onStatus('Falha ao conectar. Confira a conta e recarregue a página.');
             fail(new Error('connect falhou'));
           }
         })
         .catch((err: Error) => {
+          if (destroyed) return;
           onStatus(err.message);
           fail(err);
         });
@@ -341,12 +456,15 @@ export async function createPlayer(callbacks: PlayerCallbacks = {}): Promise<Spo
       initSdk();
       return;
     }
+    sdkReadyHook = initSdk;
     window.onSpotifyWebPlaybackSDKReady = initSdk;
     const sdkUrl = 'https://sdk.scdn.co/spotify-player.js';
-    if (!document.querySelector(`script[src="${sdkUrl}"]`)) {
+    if (typeof document !== 'undefined' && !document.querySelector(`script[src="${sdkUrl}"]`)) {
       const script = document.createElement('script');
+      scriptEl = script;
       script.src = sdkUrl;
       script.onerror = () => {
+        if (destroyed) return;
         script.remove();
         onStatus('Falha ao carregar o SDK. Confira sua conexão e recarregue a página.');
         fail(new Error('Falha ao carregar o SDK do Spotify.'));
@@ -357,10 +475,10 @@ export async function createPlayer(callbacks: PlayerCallbacks = {}): Promise<Spo
 
   return {
     get ready() {
-      return Boolean(device);
+      return Boolean(!destroyed && device);
     },
     async toggle(track: Track) {
-      if (!device || !sdk) return;
+      if (destroyed || !device || !sdk) return;
       await sdk.activateElement();
       if (track.uri !== currentUri) {
         currentUri = track.uri;
@@ -379,10 +497,11 @@ export async function createPlayer(callbacks: PlayerCallbacks = {}): Promise<Spo
       await startTrack(device, track.uri);
     },
     async pause() {
+      if (destroyed) return;
       if (sdk && matches() && !state?.paused) await sdk.pause();
     },
     async seek(track: Track, seconds: number) {
-      if (!device || !sdk) return;
+      if (destroyed || !device || !sdk) return;
       await sdk.activateElement();
       const ms = Math.max(0, Math.round(seconds * 1000));
       if (track.uri !== currentUri || !matches()) {
@@ -394,9 +513,11 @@ export async function createPlayer(callbacks: PlayerCallbacks = {}): Promise<Spo
       await sdk.seek(ms);
       if (state?.paused) await sdk.resume();
     },
+    destroy() {
+      cleanup();
+    },
     disconnect() {
-      clearInterval(ticker);
-      sdk?.disconnect();
+      cleanup();
     }
   };
 }

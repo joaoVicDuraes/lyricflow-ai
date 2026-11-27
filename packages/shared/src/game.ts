@@ -6,6 +6,9 @@ import type {
   LevelInfo,
   LyricRow,
   Rank,
+  Track,
+  TrailStage,
+  TrailStageProgress,
   UserProfile
 } from './types.js';
 
@@ -51,7 +54,7 @@ export function levelFromXp(xp = 0): LevelInfo {
 }
 
 export function defaultProfile(): UserProfile {
-  return {xp: 0, streak: 0, lastStudyDate: '', tracks: {}};
+  return {xp: 0, streak: 0, lastStudyDate: '', tracks: {}, trailProgress: {}};
 }
 
 export function loadProfile(storage: StorageLike | undefined = globalThis.localStorage): UserProfile {
@@ -63,7 +66,8 @@ export function loadProfile(storage: StorageLike | undefined = globalThis.localS
       xp: Math.max(0, Math.floor(Number(parsed?.xp) || 0)),
       streak: Math.max(0, Math.floor(Number(parsed?.streak) || 0)),
       lastStudyDate: typeof parsed?.lastStudyDate === 'string' ? parsed.lastStudyDate : '',
-      tracks: parsed?.tracks && typeof parsed.tracks === 'object' ? parsed.tracks : {}
+      tracks: parsed?.tracks && typeof parsed.tracks === 'object' ? parsed.tracks : {},
+      trailProgress: parsed?.trailProgress && typeof parsed.trailProgress === 'object' ? parsed.trailProgress : {}
     };
   } catch {
     return defaultProfile();
@@ -80,7 +84,11 @@ export function saveProfile(profile: UserProfile, storage: StorageLike | undefin
 
 export function recordXp(profile: UserProfile, amount: number, date = new Date()): UserProfile {
   const gain = Math.max(0, Math.floor(Number(amount) || 0));
-  const next: UserProfile = {...profile, tracks: {...(profile.tracks || {})}};
+  const next: UserProfile = {
+    ...profile,
+    tracks: {...(profile.tracks || {})},
+    trailProgress: {...(profile.trailProgress || {})}
+  };
   if (!gain) return next;
   next.xp += gain;
   const today = todayKey(date);
@@ -95,12 +103,57 @@ export function recordXp(profile: UserProfile, amount: number, date = new Date()
 
 const RANK_ORDER: Record<Rank, number> = {C: 1, B: 2, A: 3, S: 4};
 
+export function starsFromRank(rank: Rank): number {
+  if (rank === 'S' || rank === 'A') return 3;
+  if (rank === 'B') return 2;
+  return 1;
+}
+
+export function isStageUnlocked(
+  stages: TrailStage[],
+  index: number,
+  trailProgress: Record<string, TrailStageProgress>
+): boolean {
+  if (index <= 0) return true;
+  const prev = stages[index - 1];
+  if (!prev) return false;
+  const done = trailProgress[prev.id];
+  return Boolean(done && done.accuracy >= prev.minAccuracy);
+}
+
+function isLessonCompleted(grade: Pick<LessonGrade, 'completed' | 'total'>): boolean {
+  const total = Number(grade.total);
+  const completed = Number(grade.completed);
+  return Number.isFinite(total) && Number.isFinite(completed) && total > 0 && completed >= total;
+}
+
+export function recordTrailStage(
+  profile: UserProfile,
+  stageId: string,
+  grade: Pick<LessonGrade, 'rank' | 'accuracy' | 'completed' | 'total'>
+): UserProfile {
+  if (!stageId || !grade || !isLessonCompleted(grade)) return profile;
+  const trailProgress = {...(profile.trailProgress || {})};
+  const prev = trailProgress[stageId];
+  const betterRank = !prev || (RANK_ORDER[grade.rank] || 0) > (RANK_ORDER[prev.rank] || 0);
+  const betterAcc = !prev || grade.accuracy > (prev.accuracy || 0);
+  const rank = betterRank ? grade.rank : prev.rank;
+  trailProgress[stageId] = {
+    rank,
+    accuracy: betterAcc ? grade.accuracy : prev.accuracy,
+    stars: Math.max(starsFromRank(rank), prev?.stars || 0),
+    completedAt: todayKey()
+  };
+  return {...profile, trailProgress};
+}
+
 export function recordTrackScore(
   profile: UserProfile,
   trackId: string,
-  grade: Pick<LessonGrade, 'rank' | 'accuracy' | 'completed' | 'total'>
+  grade: Pick<LessonGrade, 'rank' | 'accuracy' | 'completed' | 'total'>,
+  meta?: Partial<Pick<Track, 'title' | 'artist' | 'cover' | 'uri' | 'album' | 'duration'>>
 ): UserProfile {
-  if (!trackId || !grade) return profile;
+  if (!trackId || !grade || !isLessonCompleted(grade)) return profile;
   const tracks = {...(profile.tracks || {})};
   const prev = tracks[trackId];
   const betterRank = !prev || (RANK_ORDER[grade.rank] || 0) > (RANK_ORDER[prev.rank] || 0);
@@ -110,7 +163,13 @@ export function recordTrackScore(
     accuracy: betterAcc ? grade.accuracy : prev.accuracy,
     completed: Math.max(grade.completed || 0, prev?.completed || 0),
     total: grade.total || prev?.total || 0,
-    updatedAt: todayKey()
+    updatedAt: todayKey(),
+    title: meta?.title ?? prev?.title,
+    artist: meta?.artist ?? prev?.artist,
+    cover: meta?.cover ?? prev?.cover,
+    uri: meta?.uri ?? prev?.uri,
+    album: meta?.album ?? prev?.album,
+    duration: meta?.duration ?? prev?.duration
   };
   return {...profile, tracks};
 }
@@ -137,6 +196,10 @@ export function applyAnswer(
   options: {baseXp?: number; stanzaId?: number | null; kind?: 'cloze' | 'register'} = {}
 ): AnswerResult {
   const {baseXp = 20, stanzaId = null, kind = 'cloze'} = options;
+  if (stanzaId != null) {
+    if (kind === 'register') session.registerDone.add(stanzaId);
+    else session.completedStanzas.add(stanzaId);
+  }
   if (isCorrect) {
     session.correct++;
     session.combo++;
@@ -144,10 +207,6 @@ export function applyAnswer(
     const bonus = Math.min((session.combo - 1) * 5, 25);
     const gained = session.practiceMode ? Math.max(5, Math.round(baseXp / 2)) : baseXp + bonus;
     session.xp += gained;
-    if (stanzaId != null) {
-      if (kind === 'register') session.registerDone.add(stanzaId);
-      else session.completedStanzas.add(stanzaId);
-    }
     return {gained, combo: session.combo, lives: session.lives, outOfLives: false};
   }
   session.wrong++;

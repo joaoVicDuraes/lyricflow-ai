@@ -1,32 +1,34 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ChevronLeft, ChevronRight, Flame, Trophy} from 'lucide-react';
+import {BookOpen, ChevronLeft, ChevronRight, Flame, Gamepad2, Trophy} from 'lucide-react';
 import {
   activeIndex,
   applyAnswer,
-  buildClozeChallenge,
-  checkTypedAnswer,
+  AUDIO_CLIP_PADDING_SEC,
+  buildLessonDeck,
+  computeClipWindow,
   computeGrade,
   createSession,
   restoreLives,
-  type ClozeChallenge,
+  type AudioClipWindow,
   type GameSession,
+  type LessonExercise,
   type LyricRow,
-  type RegisterLevel,
   type StanzaAnalysis,
   type Track,
+  type TrailStage,
   type VerseAnalysis
 } from '@lyricflow/shared';
 import {fetchLyrics, fetchStanzaAnalysis, fetchVerseAnalysis, safeImageUrl} from '../lib/api.js';
 import type {SpotifyController} from '../lib/spotify.js';
-import {LEVELS} from '../lib/levels.js';
 import {StanzaLines} from './StanzaLines.js';
 import {UnderstandPanel} from './UnderstandPanel.js';
-import {PracticePanel, type ClozeEntry, type RegisterEntry} from './PracticePanel.js';
+import {PracticePanel, type ExerciseResult} from './PracticePanel.js';
 import {PlayerBar} from './PlayerBar.js';
 import {SummaryModal} from './SummaryModal.js';
 
 interface LessonScreenProps {
   track: Track;
+  trailStage: TrailStage | null;
   player: SpotifyController | null;
   playerReady: boolean;
   playing: boolean;
@@ -36,11 +38,11 @@ interface LessonScreenProps {
   playerStatus: string;
   onEnsurePlayer: () => void;
   onAwardXp: (amount: number) => void;
-  onRecordScore: (trackId: string, grade: ReturnType<typeof computeGrade>) => void;
-  onChangeTrack: () => void;
+  onRecordScore: (track: Track, grade: ReturnType<typeof computeGrade>, trailStage: TrailStage | null) => void;
+  onBackToHub: () => void;
 }
 
-interface VerseStopGuard {
+interface ClipStopGuard {
   start: number;
   end: number;
   armed: boolean;
@@ -57,6 +59,7 @@ function cloneSession(s: GameSession): GameSession {
 
 export function LessonScreen({
   track,
+  trailStage,
   player,
   playerReady,
   playing,
@@ -67,49 +70,55 @@ export function LessonScreen({
   onEnsurePlayer,
   onAwardXp,
   onRecordScore,
-  onChangeTrack
+  onBackToHub
 }: LessonScreenProps) {
   const [rows, setRows] = useState<LyricRow[]>([]);
   const [stanzaIds, setStanzaIds] = useState<number[]>([]);
   const [current, setCurrent] = useState(0);
   const [stageStatus, setStageStatus] = useState('Buscando a letra na LRCLIB…');
   const [following, setFollowing] = useState(true);
-  const [activeTab, setActiveTab] = useState<'understand' | 'practice'>('understand');
+  const [activeTab, setActiveTab] = useState<'understand' | 'practice'>(trailStage ? 'practice' : 'understand');
   const [panelScope, setPanelScope] = useState<'stanza' | number>('stanza');
-  const [challengeMode, setChallengeMode] = useState<'choice' | 'type'>('choice');
   const [cards, setCards] = useState<Map<number, StanzaAnalysis>>(() => new Map());
   const [verseCards, setVerseCards] = useState<Map<number, VerseAnalysis>>(() => new Map());
   const [analyzingStanzas, setAnalyzingStanzas] = useState<Set<number>>(() => new Set());
   const [analyzingVerses, setAnalyzingVerses] = useState<Set<number>>(() => new Set());
+
+  // Estado da lição curta em 4 fases (Reading -> Listening -> Speaking -> Writing)
+  const [deckSeed, setDeckSeed] = useState(0);
+  const [exerciseIndex, setExerciseIndex] = useState(0);
+  const [exerciseResults, setExerciseResults] = useState<Map<string, ExerciseResult>>(() => new Map());
   const [session, setSession] = useState<GameSession>(() => createSession(0));
-  const [stanzaSeeds, setStanzaSeeds] = useState<Map<number, number>>(() => new Map());
-  const [clozeMap, setClozeMap] = useState<Map<number, ClozeEntry>>(() => new Map());
-  const [registerMap, setRegisterMap] = useState<Map<number, RegisterEntry>>(() => new Map());
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   const summaryAutoShownRef = useRef(false);
-  const verseStopRef = useRef<VerseStopGuard | null>(null);
-  const versePlayTokenRef = useRef(0);
+  const clipStopRef = useRef<ClipStopGuard | null>(null);
+  const clipPlayTokenRef = useRef(0);
   const trackTokenRef = useRef(0);
+
+  const deck = useMemo(
+    () => buildLessonDeck(rows, track.duration, {rounds: 2, seed: deckSeed}),
+    [rows, track.duration, deckSeed]
+  );
 
   // Carrega a letra ao trocar de faixa
   useEffect(() => {
     const token = ++trackTokenRef.current;
-    verseStopRef.current = null;
+    clipStopRef.current = null;
     summaryAutoShownRef.current = false;
     setRows([]);
     setStanzaIds([]);
     setCurrent(0);
-    setActiveTab('understand');
+    setActiveTab(trailStage ? 'practice' : 'understand');
     setPanelScope('stanza');
     setCards(new Map());
     setVerseCards(new Map());
     setAnalyzingStanzas(new Set());
     setAnalyzingVerses(new Set());
+    setDeckSeed(0);
+    setExerciseIndex(0);
+    setExerciseResults(new Map());
     setSession(createSession(0));
-    setStanzaSeeds(new Map());
-    setClozeMap(new Map());
-    setRegisterMap(new Map());
     setSummaryOpen(false);
     setStageStatus('Buscando a letra na LRCLIB…');
 
@@ -125,9 +134,15 @@ export function LessonScreen({
           setStageStatus('Esta música não tem letra sincronizada disponível. Tente outra música.');
           return;
         }
+        const initialDeck = buildLessonDeck(safeRows, track.duration, {rounds: 2, seed: 0});
+        // No modo Entender, começa na estrofe do melhor trecho (evitando intros sem conteúdo)
+        const bestStanza = initialDeck[0] ? safeRows[initialDeck[0].rowIndex]?.stanza : ids[0];
+        const initialPos = bestStanza != null ? Math.max(0, ids.indexOf(bestStanza)) : 0;
+
         setRows(safeRows);
         setStanzaIds(ids);
-        setSession(createSession(ids.length));
+        setCurrent(initialPos);
+        setSession(createSession(initialDeck.length));
         setStageStatus('');
         onEnsurePlayer();
       })
@@ -140,20 +155,20 @@ export function LessonScreen({
     return () => {
       cancelled = true;
     };
-  }, [track, onEnsurePlayer]);
+  }, [track, trailStage, onEnsurePlayer]);
 
-  // Sincronização do player (modo "um verso só" + auto-follow)
+  // Controle de parada automática com folga de ±1s + auto-follow na aba Entender
   useEffect(() => {
-    const guard = verseStopRef.current;
+    const guard = clipStopRef.current;
     if (guard && !guard.seeking && playing && seconds >= 0) {
       if (!guard.armed && seconds >= Math.max(0, guard.start - 1.5) && seconds < guard.end) {
         guard.armed = true;
       } else if (guard.armed && seconds >= guard.end) {
-        verseStopRef.current = null;
+        clipStopRef.current = null;
         void player?.pause().catch(() => {});
       }
     }
-    if (seconds >= 0 && following && rows.length > 0) {
+    if (seconds >= 0 && following && rows.length > 0 && activeTab === 'understand') {
       const idx = activeIndex(rows, seconds);
       const id = rows[idx]?.stanza;
       if (id != null) {
@@ -164,7 +179,7 @@ export function LessonScreen({
         }
       }
     }
-  }, [seconds, playing, following, rows, stanzaIds, current, player]);
+  }, [seconds, playing, following, rows, stanzaIds, current, player, activeTab]);
 
   const currentStanzaId = stanzaIds[current];
   const currentLines = useMemo(
@@ -173,50 +188,44 @@ export function LessonScreen({
   );
   const activeRowIndex = seconds >= 0 ? activeIndex(rows, seconds) : -1;
 
-  // Garante desafio Cloze para a estrofe atual
-  const currentCloze = useMemo<ClozeEntry | null>(() => {
-    if (currentStanzaId == null) return null;
-    const existing = clozeMap.get(currentStanzaId);
-    if (existing) return existing;
-    const seed = stanzaSeeds.get(currentStanzaId) || 0;
-    const challenge = buildClozeChallenge(currentLines, rows, seed);
-    if (!challenge) return null;
-    return {challenge, answered: false, correct: false, chosen: '', feedback: ''};
-  }, [currentStanzaId, clozeMap, stanzaSeeds, currentLines, rows]);
-
-  const verseEnd = useCallback(
-    (absolute: number) => {
-      const start = rows[absolute]?.start ?? 0;
-      for (let i = absolute + 1; i < rows.length; i++) {
-        if (rows[i].text && rows[i].start > start) return rows[i].start;
-      }
-      return track.duration || Infinity;
-    },
-    [rows, track.duration]
-  );
-
-  const playVerse = useCallback(
-    (absolute: number, start: number) => {
+  // Reproduz qualquer janela de áudio respeitando 1s de folga antes e 1s depois
+  const playClip = useCallback(
+    (clip: AudioClipWindow) => {
       if (!player) return;
-      const playToken = ++versePlayTokenRef.current;
-      const target: VerseStopGuard = {start, end: verseEnd(absolute), armed: false, seeking: true};
-      verseStopRef.current = target;
+      const playToken = ++clipPlayTokenRef.current;
+      const target: ClipStopGuard = {start: clip.start, end: clip.end, armed: false, seeking: true};
+      clipStopRef.current = target;
       player
-        .seek(track, start)
+        .seek(track, clip.start)
         .then(() => {
-          if (playToken === versePlayTokenRef.current && verseStopRef.current === target) {
+          if (playToken === clipPlayTokenRef.current && clipStopRef.current === target) {
             target.seeking = false;
           }
         })
         .catch(err => {
-          if (playToken === versePlayTokenRef.current && verseStopRef.current === target) {
-            verseStopRef.current = null;
+          if (playToken === clipPlayTokenRef.current && clipStopRef.current === target) {
+            clipStopRef.current = null;
           }
           setStageStatus(err instanceof Error ? err.message : String(err));
         });
     },
-    [player, track, verseEnd]
+    [player, track]
   );
+
+  // Tocar verso na aba Entender também usa computeClipWindow com ±1s de folga!
+  const playVerse = useCallback(
+    (absolute: number) => {
+      const clip = computeClipWindow(rows, absolute, track.duration, AUDIO_CLIP_PADDING_SEC);
+      playClip(clip);
+    },
+    [rows, track.duration, playClip]
+  );
+
+  const pauseAudio = useCallback(() => {
+    clipPlayTokenRef.current += 1;
+    clipStopRef.current = null;
+    void player?.pause().catch(() => {});
+  }, [player]);
 
   const navigateStanza = (delta: number) => {
     const next = current + delta;
@@ -316,103 +325,109 @@ export function LessonScreen({
     }
   };
 
-  const applyGameResult = (isCorrect: boolean, opts: {baseXp: number; stanzaId: number; kind: 'cloze' | 'register'}) => {
-    const next = cloneSession(session);
-    const res = applyAnswer(next, isCorrect, opts);
-    setSession(next);
+  const handleSubmitExerciseAnswer = (
+    exercise: LessonExercise,
+    isCorrect: boolean,
+    chosen: string,
+    detail?: string
+  ) => {
+    if (exerciseResults.get(exercise.id)?.answered) return;
+    const baseXp = exercise.phase === 'writing' || exercise.phase === 'speaking' ? 25 : 20;
+    const slotIndex = deck.findIndex(e => e.id === exercise.id);
+
+    const nextSession = cloneSession(session);
+    const res = applyAnswer(nextSession, isCorrect, {
+      baseXp,
+      stanzaId: slotIndex >= 0 ? slotIndex : exerciseIndex,
+      kind: 'cloze'
+    });
+    setSession(nextSession);
+
     if (res.gained > 0) onAwardXp(res.gained);
-    const grade = computeGrade(next);
-    if (grade.attempts > 0) onRecordScore(track.id, grade);
-    if (next.totalStanzas > 0 && next.completedStanzas.size >= next.totalStanzas && !summaryAutoShownRef.current) {
+    const nextGrade = computeGrade(nextSession);
+    if (nextGrade.total > 0 && nextGrade.completed >= nextGrade.total) {
+      onRecordScore(track, nextGrade, trailStage);
+    }
+
+    const feedback = isCorrect
+      ? `${detail ? `${detail} · ` : 'Excelente! '}+${res.gained} XP${res.combo >= 2 ? ` (Combo x${res.combo})` : ''}`
+      : `${detail ? `${detail} · ` : ''}Resposta esperada: "${exercise.answer}".${nextSession.practiceMode ? '' : ' (-1 ❤️)'}`;
+
+    const nextResults = new Map(exerciseResults);
+    nextResults.set(exercise.id, {answered: true, correct: isCorrect, chosen, feedback});
+    setExerciseResults(nextResults);
+
+    if (deck.length > 0 && nextResults.size >= deck.length && !summaryAutoShownRef.current) {
       summaryAutoShownRef.current = true;
       setSummaryOpen(true);
     }
-    return {res, next};
   };
 
-  const handleAnswerCloze = (value: string) => {
-    if (currentStanzaId == null || !currentCloze || currentCloze.answered) return;
-    const ok = checkTypedAnswer(value, currentCloze.challenge.answer);
-    const {res, next} = applyGameResult(ok, {baseXp: 20, stanzaId: currentStanzaId, kind: 'cloze'});
-    const feedback = ok
-      ? `Mandou bem! +${res.gained} XP${res.combo >= 2 ? ` (Combo x${res.combo})` : ''}`
-      : `Quase! A palavra certa era "${currentCloze.challenge.answer}".${next.practiceMode ? '' : ' (-1 ❤️)'}`;
-    setClozeMap(prev =>
-      new Map(prev).set(currentStanzaId, {
-        challenge: currentCloze.challenge,
-        answered: true,
-        correct: ok,
-        chosen: value,
-        feedback
-      })
-    );
+  const handleNewRound = () => {
+    const nextSeed = deckSeed + 1;
+    const nextDeck = buildLessonDeck(rows, track.duration, {rounds: 2, seed: nextSeed});
+    summaryAutoShownRef.current = false;
+    setDeckSeed(nextSeed);
+    setExerciseIndex(0);
+    setExerciseResults(new Map());
+    setSession(createSession(nextDeck.length));
+    setSummaryOpen(false);
+    setActiveTab('practice');
   };
 
-  const handleNextCloze = () => {
-    if (currentStanzaId == null) return;
-    setStanzaSeeds(prev => new Map(prev).set(currentStanzaId, (prev.get(currentStanzaId) || 0) + 1));
-    setClozeMap(prev => {
-      const next = new Map(prev);
-      next.delete(currentStanzaId);
-      return next;
-    });
-  };
-
-  const handleAnswerRegister = (level: RegisterLevel) => {
-    if (currentStanzaId == null) return;
-    const card = cards.get(currentStanzaId);
-    if (!card || registerMap.get(currentStanzaId)?.answered) return;
-    const ok = level === card.nivel;
-    const {res, next} = applyGameResult(ok, {baseXp: 25, stanzaId: currentStanzaId, kind: 'register'});
-    const feedback = ok
-      ? `Exato! +${res.gained} XP${res.combo >= 2 ? ` (Combo x${res.combo})` : ''}`
-      : `O registro principal é ${LEVELS[card.nivel]?.label || card.nivel}.${next.practiceMode ? '' : ' (-1 ❤️)'}`;
-    setRegisterMap(prev =>
-      new Map(prev).set(currentStanzaId, {answered: true, correct: ok, chosen: level, feedback})
-    );
+  const handleInspectRow = (rowIndex: number) => {
+    const stanza = rows[rowIndex]?.stanza;
+    if (stanza != null) {
+      const pos = stanzaIds.indexOf(stanza);
+      if (pos >= 0) setCurrent(pos);
+    }
+    setPanelScope(rowIndex);
+    setActiveTab('understand');
   };
 
   const handleRestoreLives = (practiceMode: boolean) => {
     setSession(prev => restoreLives(cloneSession(prev), {practiceMode}));
   };
 
-  const handleListenChallenge = (challenge: ClozeChallenge) => {
-    const abs = rows.indexOf(challenge.row);
-    if (abs >= 0) playVerse(abs, challenge.row.start);
-  };
-
   const grade = computeGrade(session);
   const cover = safeImageUrl(track.cover);
   const visibleStatus = stageStatus || playerStatus;
-  const stanzaDone = currentStanzaId != null && session.completedStanzas.has(currentStanzaId);
+  const lessonCompleted = deck.length > 0 && exerciseResults.size >= deck.length;
 
   return (
-    <section className="flex-1 min-h-0 flex flex-col px-4 sm:px-8 py-3 sm:py-5 gap-3 sm:gap-4 relative">
-      {/* Trackbar + Game HUD */}
-      <div className="flex-none flex flex-wrap items-center justify-between gap-3">
+    <section className="flex-1 min-h-0 flex flex-col max-w-6xl w-full mx-auto px-4 sm:px-6 py-3 sm:py-4 gap-3 relative">
+      {/* Barra superior da faixa + HUD gamificado */}
+      <div className="flex-none flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200/90 rounded-2xl px-4 py-2.5 shadow-2xs">
         <div className="flex items-center gap-3 min-w-0">
           {cover ? (
-            <img src={cover} alt="" className="h-11 w-11 rounded-lg object-cover bg-slate-200 flex-none" />
+            <img src={cover} alt="" className="h-11 w-11 rounded-xl object-cover bg-slate-200 flex-none" />
           ) : (
-            <div className="h-11 w-11 rounded-lg bg-slate-200 flex-none" />
+            <div className="h-11 w-11 rounded-xl bg-slate-200 flex-none" />
           )}
           <div className="min-w-0">
-            <strong lang="en" className="block text-base font-bold text-slate-900 truncate">
-              {track.title}
-            </strong>
-            <span className="block text-xs sm:text-sm text-slate-500 truncate">{track.artist}</span>
+            <div className="flex items-center gap-2">
+              <strong lang="en" className="text-sm sm:text-base font-extrabold text-brand-navy truncate">
+                {track.title}
+              </strong>
+              {trailStage && (
+                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-brand-royal/10 text-brand-royal text-[11px] font-bold whitespace-nowrap">
+                  Fase {trailStage.order} · Meta {trailStage.minAccuracy}%+
+                </span>
+              )}
+            </div>
+            <span className="block text-xs text-brand-slate truncate">{track.artist}</span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-2 text-xs font-bold text-slate-500" title="Estrofes dominadas">
+          <div className="inline-flex items-center gap-2 text-xs font-bold text-brand-slate" title="Progresso da lição curta">
             <span>
-              {grade.completed}/{grade.total}
+              {exerciseResults.size}/{deck.length}
             </span>
-            <span className="inline-block w-16 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+            <span className="inline-block w-16 h-2 rounded-full bg-slate-200 overflow-hidden">
               <span
-                className="block h-full rounded-full bg-emerald-500 transition-all duration-300"
-                style={{width: `${grade.completion}%`}}
+                className="block h-full rounded-full bg-gradient-to-r from-brand-teal to-brand-mint transition-all duration-300"
+                style={{width: `${deck.length ? Math.round((exerciseResults.size / deck.length) * 100) : 0}%`}}
               />
             </span>
           </div>
@@ -421,7 +436,7 @@ export function LessonScreen({
             aria-label="Vidas restantes"
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
               session.practiceMode
-                ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                ? 'bg-brand-azure/10 border-brand-azure/30 text-brand-ocean'
                 : 'bg-rose-50 border-rose-200 text-rose-600'
             }`}
           >
@@ -436,7 +451,7 @@ export function LessonScreen({
             </span>
           )}
 
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-brand-mint/20 border border-brand-mint/50 text-brand-deep-teal text-xs font-bold">
             +{session.xp} XP
           </span>
 
@@ -444,102 +459,133 @@ export function LessonScreen({
             <button
               type="button"
               onClick={() => setSummaryOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-indigo-400 text-slate-700 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-brand-navy hover:bg-brand-ocean text-white text-xs font-bold cursor-pointer transition-colors"
             >
-              <Trophy className="h-3.5 w-3.5 text-indigo-600" />
+              <Trophy className="h-3.5 w-3.5 text-brand-aqua" />
               Placar
             </button>
           )}
         </div>
       </div>
 
-      {/* Stage */}
-      <div className="flex-1 min-h-0 flex flex-col gap-2.5">
-        <div className="flex-none flex items-center justify-center gap-4">
-          <button
-            type="button"
-            disabled={current === 0 || stanzaIds.length === 0}
-            onClick={() => navigateStanza(-1)}
-            aria-label="Estrofe anterior"
-            className="h-10 w-10 rounded-full bg-white border border-slate-200 hover:border-indigo-500 hover:text-indigo-600 disabled:opacity-40 grid place-items-center cursor-pointer transition-colors"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <span className="text-xs font-bold uppercase tracking-widest text-slate-500">
-            {stanzaIds.length > 0
-              ? `Estrofe ${current + 1} de ${stanzaIds.length}${stanzaDone ? ' · ✓' : ''}`
-              : ''}
-          </span>
-          <button
-            type="button"
-            disabled={current >= stanzaIds.length - 1 || stanzaIds.length === 0}
-            onClick={() => navigateStanza(1)}
-            aria-label="Próxima estrofe"
-            className="h-10 w-10 rounded-full bg-white border border-slate-200 hover:border-indigo-500 hover:text-indigo-600 disabled:opacity-40 grid place-items-center cursor-pointer transition-colors"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        </div>
-
-        {visibleStatus && (
-          <p role="status" className="text-center text-sm text-slate-500">
-            {visibleStatus}
-          </p>
+      {/* Barra de controles: navegação de estrofe (em Entender) + alternador Entender / Praticar */}
+      <div className="flex-none flex flex-wrap items-center justify-between gap-3">
+        {activeTab === 'understand' ? (
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              disabled={current === 0 || stanzaIds.length === 0}
+              onClick={() => navigateStanza(-1)}
+              aria-label="Estrofe anterior"
+              className="h-9 w-9 rounded-xl bg-white border border-slate-200 hover:border-brand-royal hover:text-brand-royal disabled:opacity-40 grid place-items-center cursor-pointer transition-colors"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <span className="text-xs font-extrabold uppercase tracking-widest text-brand-navy min-w-[120px] text-center">
+              {stanzaIds.length > 0 ? `Estrofe ${current + 1} de ${stanzaIds.length}` : 'Carregando…'}
+            </span>
+            <button
+              type="button"
+              disabled={current >= stanzaIds.length - 1 || stanzaIds.length === 0}
+              onClick={() => navigateStanza(1)}
+              aria-label="Próxima estrofe"
+              className="h-9 w-9 rounded-xl bg-white border border-slate-200 hover:border-brand-royal hover:text-brand-royal disabled:opacity-40 grid place-items-center cursor-pointer transition-colors"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={exerciseIndex === 0}
+              onClick={() => setExerciseIndex(i => Math.max(0, i - 1))}
+              aria-label="Exercício anterior"
+              className="h-9 w-9 rounded-xl bg-white border border-slate-200 hover:border-brand-royal hover:text-brand-royal disabled:opacity-40 grid place-items-center cursor-pointer transition-colors"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <span className="text-xs font-extrabold uppercase tracking-widest text-brand-navy">
+              4 Fases · Reading → Listening → Speaking → Writing
+            </span>
+            <button
+              type="button"
+              disabled={exerciseIndex >= deck.length - 1}
+              onClick={() => setExerciseIndex(i => Math.min(deck.length - 1, i + 1))}
+              aria-label="Próximo exercício"
+              className="h-9 w-9 rounded-xl bg-white border border-slate-200 hover:border-brand-royal hover:text-brand-royal disabled:opacity-40 grid place-items-center cursor-pointer transition-colors"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
         )}
 
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-5 overflow-auto lg:overflow-hidden">
-          <div className="min-h-0 lg:overflow-auto p-1">
-            <StanzaLines
-              rows={rows}
-              lines={currentLines}
-              activeRowIndex={activeRowIndex}
-              stanzaCard={currentStanzaId != null ? cards.get(currentStanzaId) : undefined}
-              verseCards={verseCards}
-              onPlayVerse={playVerse}
-              onInspectVerse={abs => {
-                setActiveTab('understand');
-                setPanelScope(abs);
-              }}
-            />
+        {stanzaIds.length > 0 && (
+          <div
+            role="tablist"
+            aria-label="Modo de estudo"
+            className="inline-grid grid-cols-2 gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-2xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'understand'}
+              onClick={() => setActiveTab('understand')}
+              className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-4 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                activeTab === 'understand'
+                  ? 'bg-brand-royal text-white shadow-2xs'
+                  : 'text-brand-slate hover:text-brand-navy'
+              }`}
+            >
+              <BookOpen className="h-4 w-4" />
+              <span>Entender</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'practice'}
+              onClick={() => setActiveTab('practice')}
+              className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-4 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                activeTab === 'practice'
+                  ? 'bg-brand-teal text-white shadow-2xs'
+                  : 'text-brand-slate hover:text-brand-navy'
+              }`}
+            >
+              <Gamepad2 className="h-4 w-4" />
+              <span>{lessonCompleted ? 'Praticar ✓' : 'Praticar'}</span>
+            </button>
           </div>
+        )}
+      </div>
 
-          <div className="min-h-0 lg:overflow-auto p-1 flex flex-col gap-3">
-            {stanzaIds.length > 0 && (
-              <div
-                role="tablist"
-                aria-label="Modo de estudo"
-                className="grid grid-cols-2 gap-1.5 p-1 bg-white border border-slate-200 rounded-xl"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'understand'}
-                  onClick={() => setActiveTab('understand')}
-                  className={`py-2 px-3 rounded-lg text-sm font-semibold cursor-pointer transition-colors ${
-                    activeTab === 'understand'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  Entender
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'practice'}
-                  onClick={() => setActiveTab('practice')}
-                  className={`py-2 px-3 rounded-lg text-sm font-semibold cursor-pointer transition-colors ${
-                    activeTab === 'practice'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  {stanzaDone ? 'Praticar ✓' : 'Praticar'}
-                </button>
-              </div>
-            )}
+      {visibleStatus && (
+        <p role="status" className="text-center text-sm font-medium text-brand-slate">
+          {visibleStatus}
+        </p>
+      )}
 
-            {activeTab === 'understand' ? (
+      {/* Palco principal */}
+      <div className="flex-1 min-h-0 overflow-auto lg:overflow-hidden">
+        {activeTab === 'understand' ? (
+          <div className="h-full grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-5">
+            <div className="min-h-0 lg:overflow-auto pr-0.5">
+              {stanzaIds.length > 0 && (
+                <StanzaLines
+                  rows={rows}
+                  lines={currentLines}
+                  activeRowIndex={activeRowIndex}
+                  stanzaCard={currentStanzaId != null ? cards.get(currentStanzaId) : undefined}
+                  verseCards={verseCards}
+                  onPlayVerse={playVerse}
+                  onInspectVerse={abs => {
+                    setActiveTab('understand');
+                    setPanelScope(abs);
+                  }}
+                />
+              )}
+            </div>
+
+            <div className="min-h-0 lg:overflow-auto pr-0.5">
               <UnderstandPanel
                 stanzaNumber={current + 1}
                 stanzaId={currentStanzaId}
@@ -553,35 +599,29 @@ export function LessonScreen({
                 onBackToStanza={() => setPanelScope('stanza')}
                 onAnalyzeStanza={() => void handleAnalyzeStanza()}
                 onAnalyzeVerse={idx => void handleAnalyzeVerse(idx)}
+                onGoToPractice={() => setActiveTab('practice')}
               />
-            ) : (
-              <PracticePanel
-                session={session}
-                stanzaId={currentStanzaId}
-                canAdvance={current < stanzaIds.length - 1}
-                playerReady={playerReady}
-                challengeMode={challengeMode}
-                clozeEntry={currentCloze}
-                stanzaCard={currentStanzaId != null ? cards.get(currentStanzaId) : undefined}
-                registerEntry={currentStanzaId != null ? registerMap.get(currentStanzaId) : undefined}
-                analyzingStanza={currentStanzaId != null && analyzingStanzas.has(currentStanzaId)}
-                onChangeMode={setChallengeMode}
-                onListenChallenge={handleListenChallenge}
-                onAnswerCloze={handleAnswerCloze}
-                onNextCloze={handleNextCloze}
-                onAnswerRegister={handleAnswerRegister}
-                onRequestAnalysis={() => {
-                  setActiveTab('understand');
-                  setPanelScope('stanza');
-                  void handleAnalyzeStanza();
-                }}
-                onRestoreLives={handleRestoreLives}
-                onNextStanza={() => navigateStanza(1)}
-                onOpenSummary={() => setSummaryOpen(true)}
-              />
-            )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="h-full overflow-auto py-1">
+            <PracticePanel
+              deck={deck}
+              currentIndex={exerciseIndex}
+              results={exerciseResults}
+              session={session}
+              playerReady={playerReady}
+              onPlayClip={playClip}
+              onPauseAudio={pauseAudio}
+              onSubmitAnswer={handleSubmitExerciseAnswer}
+              onNextExercise={() => setExerciseIndex(i => Math.min(deck.length - 1, i + 1))}
+              onInspectRow={handleInspectRow}
+              onRestoreLives={handleRestoreLives}
+              onOpenSummary={() => setSummaryOpen(true)}
+              onNewRound={handleNewRound}
+            />
+          </div>
+        )}
       </div>
 
       {/* Player fixo */}
@@ -592,11 +632,11 @@ export function LessonScreen({
         durationMs={durationMs || track.duration * 1000}
         following={following}
         onTogglePlay={() => {
-          verseStopRef.current = null;
+          clipStopRef.current = null;
           void player?.toggle(track).catch(err => setStageStatus(err instanceof Error ? err.message : String(err)));
         }}
         onSeek={secs => {
-          verseStopRef.current = null;
+          clipStopRef.current = null;
           void player?.seek(track, secs).catch(err => setStageStatus(err instanceof Error ? err.message : String(err)));
         }}
         onToggleFollow={handleToggleFollow}
@@ -604,12 +644,14 @@ export function LessonScreen({
 
       <SummaryModal
         open={summaryOpen}
-        completedAll={grade.total > 0 && grade.completed >= grade.total}
+        completedAll={lessonCompleted}
+        trailStage={trailStage}
         grade={grade}
         onClose={() => setSummaryOpen(false)}
-        onChangeTrack={() => {
+        onNewRound={handleNewRound}
+        onBackToHub={() => {
           setSummaryOpen(false);
-          onChangeTrack();
+          onBackToHub();
         }}
       />
     </section>

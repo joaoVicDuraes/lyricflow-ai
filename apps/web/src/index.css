@@ -1,5 +1,18 @@
 @import "tailwindcss";
 
+@theme {
+  --color-brand-navy: #2D3F54;
+  --color-brand-slate: #52647A;
+  --color-brand-mint: #73CC80;
+  --color-brand-ocean: #004C94;
+  --color-brand-royal: #006ECF;
+  --color-brand-azure: #3C93FA;
+  --color-brand-aqua: #00D4C6;
+  --color-brand-teal: #0FA69D;
+  --color-brand-deep-teal: #028183;
+  --color-canvas: #F3F7FB;
+}
+
 @layer base {
   html,
   body,
@@ -16,12 +29,12 @@
 .lyric-scrub::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 9999px;
-  background: #e2e8f0;
+  background: #D8E4EE;
 }
 .lyric-scrub::-moz-range-track {
   height: 6px;
   border-radius: 9999px;
-  background: #e2e8f0;
+  background: #D8E4EE;
 }
 .lyric-scrub::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -30,14 +43,15 @@
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #4f46e5;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  background: #006ECF;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(45, 63, 84, 0.35);
 }
 .lyric-scrub::-moz-range-thumb {
   width: 14px;
   height: 14px;
-  border: 0;
+  border: 2px solid #FFFFFF;
   border-radius: 9999px;
-  background: #4f46e5;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  background: #006ECF;
+  box-shadow: 0 1px 4px rgba(45, 63, 84, 0.35);
 }

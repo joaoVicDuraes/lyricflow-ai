@@ -11,7 +11,10 @@ import {
   buildClozeChallenge,
   checkTypedAnswer,
   loadProfile,
-  saveProfile
+  saveProfile,
+  isStageUnlocked,
+  recordTrailStage,
+  starsFromRank
 } from './game.js';
 
 describe('Gamification engine', () => {
@@ -94,5 +97,99 @@ describe('Gamification engine', () => {
     expect(checkTypedAnswer('  ' + ch!.answer.toUpperCase() + '! ', ch!.answer)).toBe(true);
     expect(checkTypedAnswer('don\u2019t', "don't")).toBe(true);
     expect(checkTypedAnswer('wrongword', ch!.answer)).toBe(false);
+  });
+
+  it('controla desbloqueio progressivo e estrelas da Trilha de Desafios', () => {
+    const stages = [
+      {id: 's1', order: 1, title: 'Song 1', artist: 'A', focus: 'F1', levelLabel: 'A2', minAccuracy: 70, searchQuery: 'q1'},
+      {id: 's2', order: 2, title: 'Song 2', artist: 'B', focus: 'F2', levelLabel: 'B1', minAccuracy: 70, searchQuery: 'q2'}
+    ];
+    let p = defaultProfile();
+    expect(isStageUnlocked(stages, 0, p.trailProgress)).toBe(true);
+    expect(isStageUnlocked(stages, 1, p.trailProgress)).toBe(false);
+
+    // 60% não desbloqueia a fase 2
+    p = recordTrailStage(p, 's1', {rank: 'C', accuracy: 60, completed: 8, total: 8});
+    expect(isStageUnlocked(stages, 1, p.trailProgress)).toBe(false);
+    expect(starsFromRank('C')).toBe(1);
+
+    // 88% (Rank A) desbloqueia a fase 2 com 3 estrelas
+    p = recordTrailStage(p, 's1', {rank: 'A', accuracy: 88, completed: 8, total: 8});
+    expect(isStageUnlocked(stages, 1, p.trailProgress)).toBe(true);
+    expect(p.trailProgress.s1.stars).toBe(3);
+  });
+
+  it('não grava Rank S/estrelas nem desbloqueia fase da trilha antes de concluir todos os exercícios', () => {
+    const stages = [
+      {id: 's1', order: 1, title: 'Song 1', artist: 'A', focus: 'F1', levelLabel: 'A2', minAccuracy: 70, searchQuery: 'q1'},
+      {id: 's2', order: 2, title: 'Song 2', artist: 'B', focus: 'F2', levelLabel: 'B1', minAccuracy: 70, searchQuery: 'q2'}
+    ];
+    let p = defaultProfile();
+
+    // Lição incompleta (1 de 8 com 100% / Rank S) não deve gravar nota nem desbloquear fase 2
+    p = recordTrailStage(p, 's1', {rank: 'S', accuracy: 100, completed: 1, total: 8});
+    expect(p.trailProgress.s1).toBeUndefined();
+    expect(isStageUnlocked(stages, 1, p.trailProgress)).toBe(false);
+
+    p = recordTrackScore(p, 'track-1', {rank: 'S', accuracy: 100, completed: 1, total: 8});
+    expect(p.tracks['track-1']).toBeUndefined();
+
+    // Total inválido (<= 0) também não deve gravar conclusão
+    p = recordTrailStage(p, 's1', {rank: 'S', accuracy: 100, completed: 0, total: 0});
+    expect(p.trailProgress.s1).toBeUndefined();
+    p = recordTrackScore(p, 'track-1', {rank: 'S', accuracy: 100, completed: 0, total: 0});
+    expect(p.tracks['track-1']).toBeUndefined();
+
+    // Ao concluir com Rank B (75%), grava definitivamente; nova tentativa incompleta (1/8, 100%) não sobrescreve
+    p = recordTrackScore(p, 'track-1', {rank: 'B', accuracy: 75, completed: 8, total: 8});
+    p = recordTrailStage(p, 's1', {rank: 'B', accuracy: 75, completed: 8, total: 8});
+    expect(p.tracks['track-1'].rank).toBe('B');
+    expect(p.tracks['track-1'].accuracy).toBe(75);
+    expect(p.trailProgress.s1.stars).toBe(2);
+    expect(isStageUnlocked(stages, 1, p.trailProgress)).toBe(true);
+
+    p = recordTrackScore(p, 'track-1', {rank: 'S', accuracy: 100, completed: 1, total: 8});
+    p = recordTrailStage(p, 's1', {rank: 'S', accuracy: 100, completed: 1, total: 8});
+    expect(p.tracks['track-1'].rank).toBe('B');
+    expect(p.tracks['track-1'].accuracy).toBe(75);
+    expect(p.trailProgress.s1.rank).toBe('B');
+    expect(p.trailProgress.s1.stars).toBe(2);
+  });
+
+  it('conclui lição completa mesmo com 1 erro (7/8 = 88% Rank A) e desbloqueia a próxima fase', () => {
+    const stages = [
+      {id: 's1', order: 1, title: 'Song 1', artist: 'A', focus: 'F1', levelLabel: 'A2', minAccuracy: 70, searchQuery: 'q1'},
+      {id: 's2', order: 2, title: 'Song 2', artist: 'B', focus: 'F2', levelLabel: 'B1', minAccuracy: 70, searchQuery: 'q2'}
+    ];
+    let p = defaultProfile();
+    const s = createSession(8);
+
+    // 1ª resposta certa (1/8): não grava nem desbloqueia
+    applyAnswer(s, true, {baseXp: 20, stanzaId: 0, kind: 'cloze'});
+    const earlyGrade = computeGrade(s);
+    expect(earlyGrade.completed).toBe(1);
+    p = recordTrackScore(p, 'track-1', earlyGrade);
+    p = recordTrailStage(p, 's1', earlyGrade);
+    expect(p.tracks['track-1']).toBeUndefined();
+    expect(isStageUnlocked(stages, 1, p.trailProgress)).toBe(false);
+
+    // 1 erro + 6 acertos nos demais exercícios (8/8 respondidos, 88% Rank A)
+    applyAnswer(s, false, {baseXp: 20, stanzaId: 1, kind: 'cloze'});
+    for (let i = 2; i < 8; i++) {
+      applyAnswer(s, true, {baseXp: 20, stanzaId: i, kind: 'cloze'});
+    }
+    const finalGrade = computeGrade(s);
+    expect(finalGrade.completed).toBe(8);
+    expect(finalGrade.total).toBe(8);
+    expect(finalGrade.accuracy).toBe(88);
+    expect(finalGrade.rank).toBe('A');
+
+    p = recordTrackScore(p, 'track-1', finalGrade);
+    p = recordTrailStage(p, 's1', finalGrade);
+    expect(p.tracks['track-1'].rank).toBe('A');
+    expect(p.tracks['track-1'].accuracy).toBe(88);
+    expect(p.trailProgress.s1.rank).toBe('A');
+    expect(p.trailProgress.s1.stars).toBe(3);
+    expect(isStageUnlocked(stages, 1, p.trailProgress)).toBe(true);
   });
 });
