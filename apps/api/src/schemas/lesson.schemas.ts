@@ -1,0 +1,26 @@
+import {z} from 'zod';
+
+export const trackInputSchema = z.object({
+  id: z.string().trim().max(64).optional().default(''),
+  title: z.string().trim().min(1, 'Escolha uma música válida (título e artista).').max(200),
+  artist: z.string().trim().min(1, 'Escolha uma música válida (título e artista).').max(200),
+  album: z.string().trim().max(200).optional().default(''),
+  duration: z.coerce.number().finite().nonnegative().optional().default(0).transform(v => Math.round(v))
+});
+
+export const lyricsRequestSchema = z.object({
+  track: trackInputSchema
+});
+
+export const analysisRequestSchema = z.object({
+  track: trackInputSchema,
+  index: z.coerce.number().int().min(0, 'Escolha um verso válido.'),
+  byStanza: z.boolean().optional().default(false),
+  verses: z.array(z.string().trim().max(300)).max(12).optional(),
+  target: z.string().trim().max(300).optional(),
+  before: z.string().trim().max(300).optional(),
+  after: z.string().trim().max(300).optional()
+});
+
+export type TrackPayload = z.infer<typeof trackInputSchema>;
+export type AnalysisRequest = z.infer<typeof analysisRequestSchema>;

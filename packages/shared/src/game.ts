@@ -1,3 +1,14 @@
+import type {
+  AnswerResult,
+  ClozeChallenge,
+  GameSession,
+  LessonGrade,
+  LevelInfo,
+  LyricRow,
+  Rank,
+  UserProfile
+} from './types.js';
+
 export const PROFILE_KEY = 'lyricflow.profile.v1';
 export const MAX_LIVES = 3;
 export const XP_PER_LEVEL = 100;
@@ -15,34 +26,39 @@ const FALLBACK_POOL = [
   'still','wait','back','down','high','deep','cold','warm','song','call','save'
 ];
 
-export function todayKey(date = new Date()) {
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function todayKey(date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
-  return y + '-' + m + '-' + d;
+  return `${y}-${m}-${d}`;
 }
 
-export function yesterdayKey(date = new Date()) {
+export function yesterdayKey(date = new Date()): string {
   const prev = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
   return todayKey(prev);
 }
 
-export function levelFromXp(xp = 0) {
+export function levelFromXp(xp = 0): LevelInfo {
   const safe = Math.max(0, Math.floor(Number(xp) || 0));
   const level = Math.floor(safe / XP_PER_LEVEL) + 1;
   const current = safe % XP_PER_LEVEL;
   return {level, xp: safe, current, needed: XP_PER_LEVEL, pct: Math.round((current / XP_PER_LEVEL) * 100)};
 }
 
-export function defaultProfile() {
+export function defaultProfile(): UserProfile {
   return {xp: 0, streak: 0, lastStudyDate: '', tracks: {}};
 }
 
-export function loadProfile(storage = globalThis.localStorage) {
+export function loadProfile(storage: StorageLike | undefined = globalThis.localStorage): UserProfile {
   try {
     const raw = storage?.getItem?.(PROFILE_KEY);
     if (!raw) return defaultProfile();
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(raw) as Partial<UserProfile>;
     return {
       xp: Math.max(0, Math.floor(Number(parsed?.xp) || 0)),
       streak: Math.max(0, Math.floor(Number(parsed?.streak) || 0)),
@@ -54,13 +70,17 @@ export function loadProfile(storage = globalThis.localStorage) {
   }
 }
 
-export function saveProfile(profile, storage = globalThis.localStorage) {
-  try { storage?.setItem?.(PROFILE_KEY, JSON.stringify(profile)); } catch {}
+export function saveProfile(profile: UserProfile, storage: StorageLike | undefined = globalThis.localStorage): void {
+  try {
+    storage?.setItem?.(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore quota/private-mode errors
+  }
 }
 
-export function recordXp(profile, amount, date = new Date()) {
+export function recordXp(profile: UserProfile, amount: number, date = new Date()): UserProfile {
   const gain = Math.max(0, Math.floor(Number(amount) || 0));
-  const next = {...profile, tracks: {...(profile.tracks || {})}};
+  const next: UserProfile = {...profile, tracks: {...(profile.tracks || {})}};
   if (!gain) return next;
   next.xp += gain;
   const today = todayKey(date);
@@ -73,9 +93,13 @@ export function recordXp(profile, amount, date = new Date()) {
   return next;
 }
 
-const RANK_ORDER = {C: 1, B: 2, A: 3, S: 4};
+const RANK_ORDER: Record<Rank, number> = {C: 1, B: 2, A: 3, S: 4};
 
-export function recordTrackScore(profile, trackId, grade) {
+export function recordTrackScore(
+  profile: UserProfile,
+  trackId: string,
+  grade: Pick<LessonGrade, 'rank' | 'accuracy' | 'completed' | 'total'>
+): UserProfile {
   if (!trackId || !grade) return profile;
   const tracks = {...(profile.tracks || {})};
   const prev = tracks[trackId];
@@ -91,7 +115,7 @@ export function recordTrackScore(profile, trackId, grade) {
   return {...profile, tracks};
 }
 
-export function createSession(totalStanzas = 0) {
+export function createSession(totalStanzas = 0): GameSession {
   return {
     totalStanzas: Math.max(0, Number(totalStanzas) || 0),
     lives: MAX_LIVES,
@@ -101,13 +125,18 @@ export function createSession(totalStanzas = 0) {
     bestCombo: 0,
     correct: 0,
     wrong: 0,
-    completedStanzas: new Set(),
-    registerDone: new Set(),
+    completedStanzas: new Set<number>(),
+    registerDone: new Set<number>(),
     practiceMode: false
   };
 }
 
-export function applyAnswer(session, isCorrect, {baseXp = 20, stanzaId = null, kind = 'cloze'} = {}) {
+export function applyAnswer(
+  session: GameSession,
+  isCorrect: boolean,
+  options: {baseXp?: number; stanzaId?: number | null; kind?: 'cloze' | 'register'} = {}
+): AnswerResult {
+  const {baseXp = 20, stanzaId = null, kind = 'cloze'} = options;
   if (isCorrect) {
     session.correct++;
     session.combo++;
@@ -127,7 +156,8 @@ export function applyAnswer(session, isCorrect, {baseXp = 20, stanzaId = null, k
   return {gained: 0, combo: 0, lives: session.lives, outOfLives: !session.practiceMode && session.lives === 0};
 }
 
-export function restoreLives(session, {practiceMode = false} = {}) {
+export function restoreLives(session: GameSession, options: {practiceMode?: boolean} = {}): GameSession {
+  const {practiceMode = false} = options;
   session.combo = 0;
   if (practiceMode) {
     session.practiceMode = true;
@@ -138,27 +168,33 @@ export function restoreLives(session, {practiceMode = false} = {}) {
   return session;
 }
 
-export function computeGrade(session) {
+export function computeGrade(session: GameSession): LessonGrade {
   const attempts = session.correct + session.wrong;
   const accuracy = attempts ? Math.round((session.correct / attempts) * 100) : 0;
   const completed = session.completedStanzas.size;
   const total = session.totalStanzas;
   const completion = total ? Math.round((completed / total) * 100) : 0;
-  let rank = 'C';
+  let rank: Rank = 'C';
   if (attempts > 0) {
     if (accuracy >= 95 && session.wrong === 0) rank = 'S';
     else if (accuracy >= 85) rank = 'A';
     else if (accuracy >= 70) rank = 'B';
   }
   return {
-    accuracy, completion, rank,
-    xp: session.xp, bestCombo: session.bestCombo,
-    correct: session.correct, wrong: session.wrong,
-    completed, total, attempts
+    accuracy,
+    completion,
+    rank,
+    xp: session.xp,
+    bestCombo: session.bestCombo,
+    correct: session.correct,
+    wrong: session.wrong,
+    completed,
+    total,
+    attempts
   };
 }
 
-export function normalizeAnswer(value) {
+export function normalizeAnswer(value: string): string {
   return String(value || '')
     .replace(/[\u2018\u2019\u02BC]/g, "'")
     .toLowerCase()
@@ -166,23 +202,29 @@ export function normalizeAnswer(value) {
     .trim();
 }
 
-export function checkTypedAnswer(input, answer) {
+export function checkTypedAnswer(input: string, answer: string): boolean {
   const a = normalizeAnswer(input);
   const b = normalizeAnswer(answer);
   return Boolean(a && b && a === b);
 }
 
-function extractWords(text) {
-  const matches = [];
+interface ExtractedWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
+function extractWords(text: string): ExtractedWord[] {
+  const matches: ExtractedWord[] = [];
   const regex = /[A-Za-z]+(?:['\u2019][A-Za-z]+)*/g;
-  let m;
+  let m: RegExpExecArray | null;
   while ((m = regex.exec(text)) !== null) {
     matches.push({word: m[0], start: m.index, end: m.index + m[0].length});
   }
   return matches;
 }
 
-function seededShuffle(list, seed) {
+function seededShuffle<T>(list: readonly T[], seed: number): T[] {
   const arr = [...list];
   let state = (seed * 1664525 + 1013904223) >>> 0;
   for (let i = arr.length - 1; i > 0; i--) {
@@ -193,8 +235,7 @@ function seededShuffle(list, seed) {
   return arr;
 }
 
-// Gera um desafio "Complete o verso" determinístico para a estrofe atual.
-export function buildClozeChallenge(stanzaRows, allRows = [], seed = 0) {
+export function buildClozeChallenge(stanzaRows: LyricRow[], allRows: LyricRow[] = [], seed = 0): ClozeChallenge | null {
   const candidates = stanzaRows
     .map(row => ({row, words: extractWords(row.text || '')}))
     .filter(item => item.words.length > 0);
@@ -206,16 +247,14 @@ export function buildClozeChallenge(stanzaRows, allRows = [], seed = 0) {
     return clean.length >= 4 && !STOPWORDS.has(clean);
   });
   const pool = preferred.length ? preferred : pickedLine.words;
-  // Escolhe palavra com boa extensão (ou alterna conforme seed).
   const ranked = [...pool].sort((a, b) => b.word.length - a.word.length);
   const target = ranked[Math.abs(seed) % Math.min(ranked.length, 3)];
   const answer = target.word;
   const answerNorm = normalizeAnswer(answer);
   const maskedLine = pickedLine.row.text.slice(0, target.start) + '_____' + pickedLine.row.text.slice(target.end);
 
-  // Coleta distratores da própria música primeiro (mesmo vocabulário/estilo), depois do pool padrão.
-  const songWords = [];
-  const seen = new Set([answerNorm]);
+  const songWords: string[] = [];
+  const seen = new Set<string>([answerNorm]);
   for (const row of allRows) {
     for (const item of extractWords(row?.text || '')) {
       const clean = normalizeAnswer(item.word);
@@ -224,9 +263,9 @@ export function buildClozeChallenge(stanzaRows, allRows = [], seed = 0) {
       songWords.push(item.word.toLowerCase());
     }
   }
-  // Ordena distratores priorizando tamanho próximo ao da resposta.
   songWords.sort((a, b) => Math.abs(a.length - answer.length) - Math.abs(b.length - answer.length));
-  const distractors = [];
+
+  const distractors: string[] = [];
   for (const word of songWords) {
     if (distractors.length >= 3) break;
     distractors.push(word);
@@ -235,11 +274,17 @@ export function buildClozeChallenge(stanzaRows, allRows = [], seed = 0) {
   for (const word of fallback) {
     if (distractors.length >= 3) break;
     const clean = normalizeAnswer(word);
-    if (!seen.has(clean)) { seen.add(clean); distractors.push(word); }
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      distractors.push(word);
+    }
   }
 
   const displayAnswer = answer.toLowerCase();
-  const options = seededShuffle([displayAnswer, ...distractors.slice(0, 3)], seed + answer.length * 7 + pickedLine.row.text.length);
+  const options = seededShuffle(
+    [displayAnswer, ...distractors.slice(0, 3)],
+    seed + answer.length * 7 + pickedLine.row.text.length
+  );
 
   return {
     row: pickedLine.row,

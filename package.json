@@ -1,7 +1,25 @@
 {
   "name": "lyricflow-ai",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0-alpha.1",
   "type": "module",
-  "scripts": {"dev":"node server.js","test":"node --test"}
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm --workspace @lyricflow/shared run build && concurrently -n api,web -c cyan,magenta \"npm --workspace @lyricflow/api run dev\" \"npm --workspace @lyricflow/web run dev\"",
+    "dev:api": "npm --workspace @lyricflow/api run dev",
+    "dev:web": "npm --workspace @lyricflow/web run dev",
+    "build": "npm --workspace @lyricflow/shared run build && npm --workspace @lyricflow/api run build && npm --workspace @lyricflow/web run build",
+    "start": "npm --workspace @lyricflow/api run start",
+    "test": "npm --workspace @lyricflow/shared run test && npm --workspace @lyricflow/api run test && npm --workspace @lyricflow/web run test",
+    "typecheck": "npm --workspace @lyricflow/shared run typecheck && npm --workspace @lyricflow/api run typecheck && npm --workspace @lyricflow/web run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
 }
