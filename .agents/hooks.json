@@ -1,0 +1,11 @@
+{
+  "lyricflow-safety-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|read_file",
+        "hooks": [{ "type": "command", "command": "node ./scripts/safety-guard.mjs", "timeout": 5 }]
+      }
+    ]
+  }
+}
