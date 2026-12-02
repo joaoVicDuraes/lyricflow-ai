@@ -1,10 +1,15 @@
 # Aula gerada — "Blinding Lights" (The Weeknd)
 
 > **Origem:** lição real gerada pelo Gemini através do caminho oficial do projeto
-> (`POST /api/lyrics` → seletor de âncoras compartilhado → `POST /api/lesson-plan`,
-> servidor em `127.0.0.1`, chave lida do `.env` pelo próprio servidor).
-> **Status da chamada:** sucesso (HTTP 200, cache miss na primeira chamada e gravação
-> atômica em `.cache/analyses/`). JSON validado bruto em [`blinding-lights.json`](./blinding-lights.json).
+> (`POST /api/lesson-plan`, servidor em `127.0.0.1`, chave lida do `.env` pelo próprio
+> servidor; nenhum segredo foi lido, impresso ou commitado).
+> **Status da chamada:** sucesso (HTTP 200, 1 chamada, cache miss e gravação atômica em
+> `.cache/analyses/`). Modelo configurado: `gemini-2.5-flash` (com fallback
+> `gemini-2.5-flash-lite`). JSON validado bruto em [`blinding-lights.json`](./blinding-lights.json).
+>
+> Esta aula foi **regerada** nesta rodada porque o `GUIDED_LESSON_PROMPT` mudou (ressalva
+> 5 — CEFR justificado). Como o prompt entra no hash do cache, o conteúdo anterior não
+> seria reaproveitado.
 >
 > Esta aula é **uma única** `GuidedLessonAiContent`. As três camadas de apoio
 > (Iniciante / Guiado / Autônomo) abaixo são produzidas **deterministicamente** pelo
@@ -12,115 +17,105 @@
 
 ## 1. Objetivo
 
-- **Título:** Expressando solidão e conexão em Blinding Lights
-- **Meta comunicativa:** aprender a falar sobre estar sozinho por um tempo e pedir
-  ajuda para se conectar emocionalmente com alguém.
-- **Foco de gramática/fala:** uso de "have been on my own" para indicar tempo sozinho.
-- **Registro:** linguagem informal e cotidiana, comum em desabafos pessoais (`nivel: cotidiano`).
+- **Título:** Desvendando Blinding Lights
+- **Meta comunicativa:** usar estruturas de tempo com o present perfect e expressões de
+  conexão/afeto para falar sobre sentimentos e solidão no cotidiano.
+- **Foco de gramática/fala:** "I've been" para estados que começaram no passado e
+  continuam, e o modal "have to" no dia a dia.
+- **Registro:** inglês moderno e cotidiano (`nivel: cotidiano`).
 
 ## 2. Estimativa CEFR (não é certificação)
 
-- **Estimativa:** **A2**
-- **Justificativa:** o trecho usa estruturas básicas como o presente perfeito contínuo
-  e modais comuns em contextos cotidianos.
-- **Aviso:** esta é apenas uma estimativa pedagógica do trecho e **não substitui uma
-  certificação oficial CEFR**.
+- **Estimativa:** **B1**
+- **Justificativa (cita as estruturas do próprio trecho):** o present perfect contínuo
+  implícito em "I've been on my own", o infinitivo em "show me how to love" e o modal
+  "have to do" exigem familiaridade com modais e complementos — acima do piso A2.
+- **Aviso:** estimativa estritamente pedagógica deste trecho; **não é certificação
+  oficial CEFR**.
+
+> **Ressalva 5 corrigida:** a versão anterior rotulava **A2** embora o próprio
+> rationale citasse "presente perfeito contínuo". Com o prompt reforçado, o nível passou
+> a **B1**, coerente com a estrutura mais difícil que a aula ensina.
 
 ## 3. Contexto do trecho
 
-O cantor expressa que passou tempo demais sozinho e pede que alguém o ensine a amar
-novamente para aliviar sua angústia.
+O narrador expressa solidão e carência após muito tempo sozinho, pedindo ajuda para se
+reconectar emocionalmente.
 
 | # | Verso-âncora (inglês) | Tradução de apoio (PT-BR) |
 |---|---|---|
-| 0 | I've been on my own for long enough | Eu estou por minha conta há tempo suficiente |
-| 1 | Maybe you can show me how to love, maybe | Talvez você possa me mostrar como amar, talvez |
-| 2 | You don't even have to do too much | Você nem precisa fazer tanto esforço |
-| 3 | You can turn me on with just a touch, baby | Você pode me excitar com apenas um toque, amor |
+| 0 | I've been on my own for long enough | Eu estou por minha conta há tempo suficiente. |
+| 1 | Maybe you can show me how to love, maybe | Talvez você possa me ensinar a amar, talvez. |
+| 2 | You don't even have to do too much | Você nem precisa fazer tanto esforço. |
+| 3 | You can turn me on with just a touch, baby | Você pode me excitar com apenas um toque, amor. |
 
-**Pergunta global:** o que o cantor sente após passar tanto tempo sozinho?
-**Resposta certa:** ele sente falta de conexão e quer aprender a amar novamente.
+**Pergunta global:** qual é a principal intenção do eu-lírico nestes versos?
+**Resposta certa:** expressar que passou muito tempo sozinho e buscar conexão emocional.
 
-## 4. Card do alvo (1 alvo — foco enxuto, adequado ao trecho)
+## 4. Cards dos alvos (2 alvos de gramática)
 
-> O Gemini escolheu **1 único alvo** porque o trecho é curto e gira em torno de uma
-> expressão central. Isso é exatamente o comportamento esperado pelo refinamento 2
-> (aulas podem ter 1–2 alvos quando é o certo para o trecho).
+### Alvo 1 — `I've been on my own` (padrão gramatical)
 
-### Alvo 1 — `on my own` (expressão idiomática)
-
-- **Sentido:** por conta própria, sozinho.
-- **Regra simples:** usamos "on my own" para descrever quando fazemos algo sozinhos
-  ou estamos desacompanhados.
-- **Contraste PT-BR → EN:** dizemos "on my own" para sozinho; "by myself" também é
-  muito comum com sentido similar.
-- **Blocos de sentido:** `I've been` · `on my own` · `for long enough`.
-- **Guia fonético aproximado:** "on mai ôun".
-- **Nota de fala conectada:** na fala rápida, a união de "on" com "my" pode soar
-  fluida, mas as palavras mantêm seus sons nítidos. *(sem afirmar como o cantor
-  pronuncia — epistemologia estrita do áudio.)*
-- **Exemplos fora da música:**
-  - "I live on my own in a small apartment." — Eu moro sozinho em um apartamento pequeno.
-  - "Can you finish this project on your own?" — Você consegue terminar este projeto sozinho?
+- **Sentido:** "eu estive por minha conta / sozinho".
+- **Regra simples:** "I've been" (de "I have been") fala de um estado que começou no
+  passado e continua relevante agora.
+- **Contraste PT-BR → EN:** "I've been on my own" (situação que perdura) ≠ "I was on my
+  own" (algo que terminou no passado).
+- **Blocos de sentido:** `I've been` · `on my own`.
+- **Guia fonético aproximado:** "Aiv bin on mai oun".
 - **Distratores diagnósticos:**
-  - `in my alone` — interferência do L1: "alone" é adjetivo e não vem após "in" assim.
-  - `for my self` — a estrutura fixa é "on my own" / "by myself".
+  - `I was be on my own` — mistura "was" (passado) com o verbo base "be".
+  - `I have being on my own` — usa gerúndio "being" onde o particípio é "been".
+
+### Alvo 2 — `don't even have to` (padrão gramatical)
+
+- **Sentido:** "nem precisa / não tem a obrigação de".
+- **Regra simples:** "don't have to" indica ausência de obrigação (há escolha).
+- **Contraste PT-BR → EN:** "don't have to" (sem obrigação) ≠ "must not" (proibição).
+- **Blocos de sentido:** `don't even` · `have to`.
+- **Guia fonético aproximado:** "dont ivin hev tu" (na fala, "have to" soa /hæftə/).
+- **Distratores diagnósticos:**
+  - `don't must to` — "must" não aceita "to" depois.
+  - `doesn't have to` — "you" exige o auxiliar "don't".
 
 ## 5. Prática guiada (sem valer nota, com dicas progressivas)
 
-A prática guiada acontece **antes** da avaliação (ensina antes de testar). No nível
-Iniciante ela inclui: reading-cloze → listening-cloze → reading-order (montar os
-blocos de sentido) → speaking-phrase (aquecimento oral). Todos os itens têm
-`role: learning`: errar não tira vida nem altera o Rank.
+A prática guiada acontece **antes** da avaliação (ensina antes de testar). Todos os itens
+têm `role: learning`: errar não tira vida nem altera o Rank.
 
 ## 6. Prática independente (valendo nota)
 
-Aplica o mesmo alvo sem apoio extra. No nível Iniciante:
+Aplica os mesmos alvos sem apoio extra, com `role: assessment`.
 
-| Habilidade | Tipo | Resposta esperada |
-|---|---|---|
-| Reading | reading-cloze | `on my own` |
-| Listening | listening-cloze | `enough` |
-| Speaking | speaking-repeat | `I've been on my own for long enough` |
-| Writing | writing-fill | `long` |
+## 7. Transferência para a vida real (ancorada a alvos ensinados)
 
-## 7. Transferência para a vida real
+Ambos os cenários avaliam **somente chunks que a aula ensinou** (ressalva 1):
 
-- **Situação:** você explica a um amigo que prefere morar sozinho agora.
-- **Mensagem recebida (EN):** "I decided to move out last month."
-- **Complete:** `Now I live _____ in a new place.` → resposta: **on my own**.
-- **Explicação:** usamos "on my own" para indicar que alguém vive ou faz algo por
-  conta própria, sem companhia.
+1. **`I've been on my own`** — "How have you been living lately?" → complete:
+   `_____` → resposta: **I've been on my own**.
+2. **`don't even have to`** — "Should I wash all these dishes right now?" → complete:
+   `You _____ wash these dishes.` → resposta: **don't even have to**.
 
 ## 8. Resumo
 
-Um alvo idiomático de alta frequência (`on my own`), ensinado com significado, regra
-simples, exemplos fora da música e prática guiada, antes de uma avaliação curta nas
-quatro habilidades. Estimativa A2 declarada como estimativa.
+Dois alvos gramaticais de alta frequência, ensinados com significado, regra simples,
+exemplos fora da música e prática guiada, antes de avaliação e transferência. Estimativa
+**B1** declarada como estimativa, coerente com o present perfect do trecho.
 
 ---
 
 ## Como a MESMA aula se adapta às três camadas de apoio
 
-Produzido por `assembleGuidedLesson` (código compartilhado, determinístico — **sem
-nova chamada ao Gemini**). O conteúdo é idêntico; muda o que é mostrado/escondido, a
+Produzido por `assembleGuidedLesson` (código compartilhado, determinístico — **sem nova
+chamada ao Gemini**). O conteúdo é idêntico; muda o que é mostrado/escondido, a
 velocidade de TTS e os tipos de exercício.
 
 | Dimensão | Iniciante | Guiado | Autônomo |
 |---|---|---|---|
-| Alvos em foco | 1 | 1 | 1 |
 | Velocidade TTS padrão | 0,75× | 0,9× | 1,0× |
 | Traduções linha a linha ligadas por padrão | sim | não | não |
 | Exposição acelerada (`fastTrack`) | não | não | sim |
 | TTS antes do cantado na avaliação | não | não | não |
-| Prática guiada | reading-cloze, listening-cloze, reading-order, speaking-phrase | reading-cloze, listening-cloze, speaking-phrase | listening-cloze, speaking-phrase |
-| Avaliação | reading-cloze, listening-cloze, speaking-repeat, writing-fill | reading-cloze, listening-cloze, speaking-phrase, writing-fill | reading-cloze, listening-cloze, speaking-phrase, **writing-dictation** |
-| Cenários de transferência | 1 | 1 | 1 |
 
-Observações determinísticas:
-- O **Iniciante** nunca recebe `writing-dictation` aberto nem `listening-match` cego;
-  ganha montagem por blocos de sentido (`reading-order`) e tradução ligada.
-- O **Autônomo** troca o `writing-fill` por `writing-dictation` curto e acelera a
-  exposição; mantém TTS a 1,0×.
-- Em todas as camadas, os exercícios de prática guiada têm `role: learning` e os de
-  prática independente têm `role: assessment` — a separação é preservada.
+Em todas as camadas, os exercícios de prática guiada têm `role: learning` e os de prática
+independente têm `role: assessment` — a separação é preservada.

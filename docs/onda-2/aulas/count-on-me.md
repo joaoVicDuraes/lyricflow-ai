@@ -1,114 +1,110 @@
-# Aula — "Count on Me" (Bruno Mars)
+# Aula gerada — "Count on Me" (Bruno Mars)
 
-> **O que aconteceu na chamada real:** a letra foi obtida com sucesso via
-> `POST /api/lyrics` (46 linhas da LRCLIB), mas a chamada `POST /api/lesson-plan`
-> ao Gemini **falhou** com **HTTP 502** ("Bad Gateway") do próprio serviço do Google,
-> nas duas tentativas (a primeira e uma re-tentativa). Não foi erro de chave nem de
-> validação: a chamada gêmea de "Blinding Lights", com a mesma chave e modelo,
-> retornou 200. Foi uma indisponibilidade momentânea do upstream.
+> **Origem:** lição real gerada pelo Gemini através do caminho oficial do projeto
+> (`POST /api/lesson-plan`, servidor em `127.0.0.1`, chave lida do `.env` pelo próprio
+> servidor; nenhum segredo foi lido, impresso ou commitado).
+> **Status da chamada:** sucesso (HTTP 200, 1 chamada). Modelo configurado:
+> `gemini-2.5-flash`. JSON validado bruto em [`count-on-me.json`](./count-on-me.json).
 >
-> Seguindo a regra de não entrar em laço, **esta aula usa o fallback transparente
-> offline** (`buildFallbackGuidedLesson`, código compartilhado determinístico). JSON
-> bruto das três camadas em [`count-on-me.json`](./count-on-me.json).
-
-## Aviso de modo offline (exibido ao aluno)
-
-> Modo guiado offline ativo: a explicação personalizada por IA está indisponível no
-> momento, então traduções linha a linha e notas semânticas detalhadas ficam pausadas.
-> Você ainda treina os trechos reais da música com apoio gradual, dicas progressivas e
-> sem perder vidas antes da avaliação.
-
-O fallback é **honesto sobre seus limites**: ele não inventa traduções nem afirmações
-sobre o áudio e **não vira um quiz de adivinhação** — ainda ensina (apresenta blocos,
-mostra exemplos e oferece prática guiada com dicas) **antes** de qualquer item que
-vale nota.
+> **Atualização desta rodada:** na geração anterior, o Gemini havia retornado **HTTP 502**
+> (indisponibilidade momentânea do upstream do Google) e a aula caíra no fallback offline.
+> Com o prompt alterado (ressalva 5) o cache foi invalidado e a música foi **regerada**;
+> desta vez o upstream respondeu **200** e temos a aula real. O fallback (agora com
+> distratores e pista fonética melhores — ressalvas 3 e 4) continua sendo a rede de
+> segurança caso o Google volte a falhar.
+>
+> Esta aula é **uma única** `GuidedLessonAiContent`. As três camadas de apoio
+> (Iniciante / Guiado / Autônomo) são produzidas **deterministicamente** por
+> `assembleGuidedLesson`, sem chamada extra de IA.
 
 ## 1. Objetivo
 
-- **Título:** Treino guiado de escuta e blocos da música (modo offline).
-- **Meta comunicativa:** reconhecer os blocos-chave do trecho em leitura, escuta
-  guiada e prática ativa, sem perder vidas no treino.
-- **Foco:** `find out` · `called` · `count on`.
+- **Título:** Contar com os amigos em inglês.
+- **Meta comunicativa:** expressar confiança mútua e apoio usando o phrasal verb
+  "count on" e a promessa com "will".
+- **Foco de gramática/fala:** "count on" (contar com) e contrações de futuro com "will".
+- **Registro:** linguagem cotidiana, calorosa e informal (`nivel: cotidiano`).
 
 ## 2. Estimativa CEFR (não é certificação)
 
-- **Estimativa:** **A2** (heurística, baseada na extensão dos versos selecionados).
-- **Aviso:** estimativa pedagógica heurística deste trecho — **não é certificação
+- **Estimativa:** **A2**
+- **Justificativa (cita as estruturas do próprio trecho):** o phrasal verb "count on",
+  o futuro com "will" em "We'll find out" e "I'll be there", e orações temporais simples
+  como "When we are called" — vocabulário e gramática de nível A2.
+- **Aviso:** estimativa estritamente pedagógica deste trecho; **não é certificação
   oficial CEFR**.
 
 ## 3. Contexto do trecho (âncoras reais da LRCLIB)
 
-| # | Verso-âncora (inglês) | Apoio no modo offline |
+| # | Verso-âncora (inglês) | Tradução de apoio (PT-BR) |
 |---|---|---|
-| 0 | We'll find out what we're made of | Tradução automática indisponível — foque nos blocos destacados |
-| 1 | When we are called to help our friends in need | idem |
-| 2 | You can count on me like 1, 2, 3, I'll be there | idem |
-| 3 | I can count on you like 4, 3, 2, and you'll be there | idem |
+| 0 | We'll find out what we're made of | Vamos descobrir do que somos feitos. |
+| 1 | When we are called to help our friends in need | Quando formos chamados para ajudar nossos amigos que precisam. |
+| 2 | You can count on me like 1, 2, 3, I'll be there | Você pode contar comigo como 1, 2, 3, eu estarei lá. |
+| 3 | I can count on you like 4, 3, 2, and you'll be there | Eu posso contar com você como 4, 3, 2, e você estará lá. |
 
-## 4. Cards dos alvos (heurísticos, ancorados literalmente no verso)
+**Pergunta global:** qual é a principal mensagem destes versos?
+**Resposta certa:** a importância da lealdade e da ajuda mútua entre amigos.
 
-Cada alvo existe **literalmente** no verso-âncora (`containsLiteralChunk`). O modo
-offline é explícito sobre o que não consegue oferecer, em vez de inventar.
+## 4. Cards dos alvos (2 alvos)
 
-### Alvo 1 — `find out` (phrasal verb)
-- **Regra simples:** "find out" funciona como um bloco único de sentido (verbo + partícula).
-- **Blocos:** `We'll find out` · `what we're` · `made of`.
-- **Sentido:** *tradução personalizada indisponível no modo offline — observe o papel
-  do trecho na frase completa.* (honesto, não inventa.)
+### Alvo 1 — `count on` (phrasal verb)
 
-### Alvo 2 — `called` (padrão gramatical)
-- **Regra simples:** observe a posição de "called" na estrutura da frase em inglês.
-- **Verso:** When we are called to help our friends in need.
+- **Sentido:** contar com (confiar em alguém).
+- **Regra simples:** "count on + pessoa" indica que podemos depender dela.
+- **Contraste PT-BR → EN:** "count" sozinho = contar números; "count on" = confiar.
+- **Blocos de sentido:** `You can` · `count on` · `me`.
+- **Guia fonético aproximado:** "caunt on" (na fala rápida, "caun-ton").
+- **Distratores diagnósticos:**
+  - `count with` — interferência do "contar com" português; em inglês é "count on".
+  - `count in` — "count in" é *incluir* alguém, não confiar.
 
-### Alvo 3 — `count on` (phrasal verb) *(aparece no nível Guiado/Autônomo)*
-- **Regra simples:** "count on" funciona como um bloco único de sentido.
-- **Verso:** You can count on me like 1, 2, 3, I'll be there.
+### Alvo 2 — `I'll be there` (contração/redução)
 
-## 5. Prática guiada (sem valer nota)
+- **Sentido:** eu estarei lá.
+- **Regra simples:** "I'll" une "I" + o auxiliar de futuro "will".
+- **Contraste PT-BR → EN:** na fala casual, "I'll be there" é mais comum que "I will be there".
+- **Blocos de sentido:** `I'll` · `be` · `there`.
+- **Guia fonético aproximado:** "ái-ôl bi thér" (o "th" com a língua entre os dentes).
+- **Distratores diagnósticos:**
+  - `I am be there` — mistura "to be" no presente com o infinitivo "be".
+  - `I will to be there` — "to" é desnecessário após o modal "will".
 
-Reading-cloze e listening-cloze por alvo, montagem por blocos de sentido
-(`reading-order`) e aquecimento oral (`speaking-phrase`), todos com `role: learning` e
-dicas progressivas. Errar aqui não tira vida.
+## 5. Prática guiada (sem valer nota, com dicas progressivas)
 
-## 6. Prática independente (valendo nota) — nível Iniciante
+Acontece **antes** da avaliação (ensina antes de testar). Todos os itens têm
+`role: learning`: errar não tira vida nem altera o Rank.
 
-| Habilidade | Tipo | Resposta esperada |
-|---|---|---|
-| Reading | reading-cloze | `find out` |
-| Listening | listening-cloze | `called` |
-| Speaking | speaking-repeat | `We'll find out what we're made of` |
-| Writing | writing-fill | `help` |
+## 6. Prática independente (valendo nota)
 
-## 7. Transferência para a vida real
+Aplica os mesmos alvos sem apoio extra, com `role: assessment`.
 
-Revisão do mesmo bloco trabalhado (`find out`), completando a frase estudada com o
-trecho exato — com os distratores diagnósticos do alvo.
+## 7. Transferência para a vida real (ancorada a alvo ensinado)
+
+O cenário avalia **somente o chunk ensinado** `count on` (ressalva 1):
+
+- **Situação:** garantir a um colega que ele pode confiar em você para terminar o
+  projeto. "Don't worry about the report deadline." → complete:
+  `You can _____ me for the report.` → resposta: **count on**.
 
 ## 8. Resumo
 
-Mesmo sem IA, a aula mantém os 4 Atos / 8 Etapas, ensina antes de testar, preserva a
-separação learning/assessment e é transparente sobre o modo offline. Quando o Gemini
-voltar, a mesma rota produz a versão rica (como em "Blinding Lights").
+Dois alvos de alta frequência ("count on" e a contração de futuro "I'll be there"),
+ensinados com significado, regra simples, exemplos fora da música e prática guiada, antes
+de avaliação e transferência. Estimativa **A2** declarada como estimativa.
 
 ---
 
-## Como a MESMA aula (fallback) se adapta às três camadas
+## Como a MESMA aula se adapta às três camadas de apoio
 
-Produzido por `assembleGuidedLesson`/`buildFallbackGuidedLesson` (determinístico, **sem
-IA**).
+Produzido por `assembleGuidedLesson` (determinístico — **sem nova chamada ao Gemini**).
 
 | Dimensão | Iniciante | Guiado | Autônomo |
 |---|---|---|---|
-| Alvos em foco | 2 | 3 | 3 |
 | Velocidade TTS padrão | 0,75× | 0,9× | 1,0× |
-| Traduções ligadas por padrão | sim | não | não |
-| Avaliação (Writing) | writing-fill (`help`) | writing-fill (`i'll`) | **writing-dictation** (`We'll find out what we're made of`) |
-| Avaliação (Listening) | listening-cloze (`called`) | listening-cloze (`called`) | **listening-match** (frase inteira anti-cola) |
-| Cenários de transferência | 1 | 1 | 1 |
+| Traduções linha a linha ligadas por padrão | sim | não | não |
+| Exposição acelerada (`fastTrack`) | não | não | sim |
+| TTS antes do cantado na avaliação | não | não | não |
 
-Observações determinísticas:
-- O **Iniciante** foca 2 alvos, ativa tradução e evita `writing-dictation`/`listening-match`.
-- O **Autônomo** usa `listening-match` anti-cola (opções são frases inéditas da música)
-  e `writing-dictation` curto; acelera a exposição.
-- Em todas as camadas: prática guiada = `role: learning`, prática independente =
-  `role: assessment`.
+Em todas as camadas: prática guiada = `role: learning`, prática independente =
+`role: assessment`.

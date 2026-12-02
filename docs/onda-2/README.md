@@ -42,36 +42,44 @@ mesma lição gerada a três camadas de apoio (Iniciante / Guiado / Autônomo).
 | 9 | Separação learning vs assessment intacta | **Já atendido** (testado na suíte 2A) |
 | 10 | Uma lição JSON serve as 3 camadas, adaptação determinística no shared | **Já atendido** (`assembleGuidedLesson`) |
 
-**Correção aplicada nesta rodada:** nenhuma alteração de lógica foi necessária — o
-código já satisfazia os 10 refinamentos. A lacuna real era de **cobertura de teste**
-para os refinamentos 2 e 8, fechada em
-`packages/shared/src/guidedLesson.test.ts` com dois testes novos:
-1. *fallback ENSINA ANTES DE TESTAR* nos 3 níveis (apresentação de conteúdo e exemplos
-   resolvidos antes de qualquer avaliação; prática guiada antes da independente; CEFR
-   declarada só como estimativa);
-2. *aula de 1 único alvo* (iniciante absoluto) monta um plano válido que ensina antes
-   de avaliar, tanto via `assembleGuidedLesson` quanto via fallback de 1 âncora.
+**Cobertura de teste anterior (rodada 2A/2B):** dois testes novos em
+`packages/shared/src/guidedLesson.test.ts` cobriram os refinamentos 2 (aula de 1 alvo) e
+8 (fallback ensina antes de testar nos 3 níveis).
+
+## Ressalvas corrigidas (revisões técnica e pedagógica)
+
+Esta rodada fechou as 5 ressalvas apontadas pelas revisões. Para cada uma há teste Vitest.
+
+| # | Ressalva | Correção | Arquivo | Teste |
+|---|---|---|---|---|
+| 1 | Transferência não ancorada: `transferScenarios` só validava `excerptIndex` e `_____`, podendo avaliar um chunk nunca ensinado | `isValidGuidedLessonContent` agora exige que `targetChunk` corresponda a algum `targets[].chunk` ensinado (normalizado por `normOptionKey`) e que `answer` seja coerente com ele; rejeita com **502** como os demais casos | `apps/api/src/services/lesson.service.ts` | `lesson.service.test.ts` (casos 3b e 3c) |
+| 2 | Modelos padrão inexistentes (`gemini-3.8-flash` / `gemini-3.5-flash-lite`) | defaults trocados para os do README: `gemini-2.5-flash` e `gemini-2.5-flash-lite` (o `.env` não foi tocado) | `apps/api/src/services/lesson.service.ts` | validado nas chamadas reais (200) |
+| 3 | Distratores do fallback com `reasonPt` circular | cada `reasonPt` agora explica de forma simples e honesta por que a opção está errada naquele verso (ex.: "não aparece neste verso; ouça de novo o trecho"), sem regra universal e sem afirmar nada sobre o áudio | `packages/shared/src/guidedLesson.ts` | `guidedLesson.test.ts` (ressalva 3) |
+| 4 | Pista fonética do fallback vazia | `phoneticGuidePt` nunca é vazio: pista determinística para padrões conhecidos (contrações, `'cause` → /kəz/ "câz", `-ed`, `th`, /ʌ/) ou aviso transparente de que a pista detalhada só vem com a IA | `packages/shared/src/guidedLesson.ts` | `guidedLesson.test.ts` (ressalva 4) |
+| 5 | CEFR sem justificativa coerente (Blinding Lights dizia A2 com present perfect no trecho) | `GUIDED_LESSON_PROMPT` reforçado: `rationalePt` deve citar nominalmente as estruturas/palavras do trecho e o nível deve ser coerente com a estrutura mais difícil ensinada | `apps/api/src/services/lesson.service.ts` | `lesson.service.test.ts` (assert do prompt) |
 
 ## Resultados de teste e build
 
 Executados na raiz do repositório:
 
 - `npm run typecheck` — **verde** (shared, api, web).
-- `npm test` — **verde**, **79 testes**: shared 48 (era 46; +2 novos), api 11, web 20.
+- `npm test` — **verde**, **81 testes**: shared 50 (+2 novos desta rodada), api 11, web 20.
 - `npm run build` — **verde** (shared → api → web; Vite build OK).
 
-## Aulas reais geradas (chamadas reais de Gemini aprovadas para 2 músicas)
+## Aulas reais geradas (chamadas reais de Gemini para 2 músicas)
 
-Geradas pelo caminho oficial (servidor em `127.0.0.1`, chave lida do `.env` pelo
-servidor; nenhum segredo foi lido, impresso ou commitado).
+Regeradas nesta rodada pelo caminho oficial (servidor em `127.0.0.1`, `POST /api/lesson-plan`
+com `Origin` 127.0.0.1; chave lida do `.env` pelo servidor; nenhum segredo foi lido,
+impresso ou commitado). Como o `GUIDED_LESSON_PROMPT` mudou, o hash do cache mudou e as
+duas músicas foram geradas de novo.
 
-| Música | Resultado da chamada | Observação |
-|---|---|---|
-| Blinding Lights — The Weeknd | **HTTP 200** (cache miss, gravado em `.cache/analyses/`) | Lição A2 real com 1 alvo (`on my own`) |
-| Count on Me — Bruno Mars | **HTTP 502** (upstream do Google, 2 tentativas) | Usado o **fallback transparente**; falha documentada |
+| Música | Resultado da chamada | Modelo | Observação |
+|---|---|---|---|
+| Blinding Lights — The Weeknd | **HTTP 200** (1 chamada) | `gemini-2.5-flash` | Lição **B1** real com 2 alvos; CEFR agora coerente com o present perfect (ressalva 5) |
+| Count on Me — Bruno Mars | **HTTP 200** (1 chamada) | `gemini-2.5-flash` | Lição **A2** real com 2 alvos (`count on`, `I'll be there`); o 502 anterior do upstream não se repetiu |
 
 - [`aulas/blinding-lights.md`](./aulas/blinding-lights.md) + [`aulas/blinding-lights.json`](./aulas/blinding-lights.json) (JSON validado real)
-- [`aulas/count-on-me.md`](./aulas/count-on-me.md) + [`aulas/count-on-me.json`](./aulas/count-on-me.json) (fallback nas 3 camadas)
+- [`aulas/count-on-me.md`](./aulas/count-on-me.md) + [`aulas/count-on-me.json`](./aulas/count-on-me.json) (JSON validado real)
 
 Cada doc mostra a lição completa e uma seção de como o **mesmo** conteúdo se adapta a
 Iniciante / Guiado / Autônomo, produzida pelo código de adaptação compartilhado.

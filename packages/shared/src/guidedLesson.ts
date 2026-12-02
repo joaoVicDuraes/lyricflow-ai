@@ -1225,6 +1225,34 @@ export function assembleGuidedLesson(
   };
 }
 
+// Pista fonética determinística e honesta para o modo offline (sem IA, sem áudio).
+// Para padrões conhecidos (contrações, 'cause, -ed, th) devolve uma dica fiel baseada
+// nas regras da skill lyricflow-english-pedagogy; caso contrário, é transparente de que
+// a pista detalhada só vem com a IA, em vez de ficar vazia ou genérica demais.
+function buildFallbackPhoneticGuide(chunk: string): string {
+  const c = chunk.trim();
+  const lower = c.toLowerCase().replace(/[\u2018\u2019\u02BC]/g, "'");
+  const base =
+    'Pista detalhada de pronúncia só com a IA; sem áudio, não afirmamos como a gravação soa. ';
+
+  if (/^'?cause$/.test(lower)) {
+    return `"${c}" aqui é redução de "because": soa /kəz/ ("câz", nunca "cô"). ` + base;
+  }
+  if (lower.includes("'")) {
+    return `"${c}" é uma contração: duas palavras unidas na fala; pronuncie como um bloco só, sem pausa no apóstrofo. ` + base;
+  }
+  if (/\bth/.test(lower) || /th\b/.test(lower)) {
+    return `"${c}" tem "th" (/θ/ ou /ð/): ponha a ponta da língua entre os dentes, não troque por "t", "d" ou "f". ` + base;
+  }
+  if (/ed$/.test(lower) && lower.length > 3) {
+    return `"${c}" termina em "-ed": quando soa /t/ ou /d/, não acrescente vogal extra ("-âd"). ` + base;
+  }
+  if (/\b(love|come|enough|some|much|month|money|young|cup|but|up)\b/.test(lower)) {
+    return `"${c}" tem a vogal /ʌ/ (como em love/come): aproxime de "â", nunca "ó" nem "u". ` + base;
+  }
+  return `Ouça "${c}" primeiro no áudio falado pausado (TTS) e depois no trecho cantado. ` + base;
+}
+
 function buildHeuristicTarget(
   anchor: GuidedLessonAnchor,
   index: number,
@@ -1265,6 +1293,23 @@ function buildHeuristicTarget(
   const visualChunks = splitVisualChunks(anchor.text);
   const isContraction = chunk.includes("'");
 
+  // Motivo honesto e específico para cada distrator no modo offline.
+  // Sem IA não sabemos o erro semântico exato; o que DÁ para afirmar com certeza é
+  // que o distrator não aparece neste verso (o alvo correto sim, literalmente). Para
+  // phrasal verbs conhecidos, acrescentamos que é outro phrasal com outro sentido —
+  // sem inventar regra universal e sem afirmar nada sobre o áudio.
+  const distractorReason = (distractor: string): string => {
+    const appearsInVerse = containsLiteralChunk(anchor.text, distractor);
+    if (kind === 'phrasal_verb') {
+      return appearsInVerse
+        ? `"${distractor}" aparece no verso, mas não é o bloco-alvo "${chunk}" que estamos treinando aqui.`
+        : `"${distractor}" é outro phrasal verb, com outro sentido, e não aparece neste verso; o bloco estudado é "${chunk}". Ouça o trecho de novo.`;
+    }
+    return appearsInVerse
+      ? `"${distractor}" aparece no verso, mas não completa esta lacuna; o trecho estudado aqui é "${chunk}".`
+      : `"${distractor}" não aparece neste verso; a forma que está no trecho é "${chunk}". Ouça de novo o trecho e compare.`;
+  };
+
   return {
     id: `fallback-target-${index + 1}`,
     excerptIndex: anchor.excerptIndex,
@@ -1281,7 +1326,7 @@ function buildHeuristicTarget(
       'Compare a ordem dos blocos em inglês com o modo como você expressaria a ideia em português.',
     spokenText: anchor.text,
     visualChunks,
-    phoneticGuidePt: `Ouça "${chunk}" primeiro no áudio falado pausado (TTS) e depois no trecho cantado.`,
+    phoneticGuidePt: buildFallbackPhoneticGuide(chunk),
     connectedSpeechNote:
       'No inglês falado rápido, palavras vizinhas podem se ligar; compare a forma escrita com a escuta guiada.',
     spokenVsSungTip:
@@ -1301,13 +1346,13 @@ function buildHeuristicTarget(
     guidedDistractors: [
       {
         text: distractorTexts[0],
-        errorType: 'phonological',
-        reasonPt: `Atenção: "${distractorTexts[0]}" não corresponde ao trecho presente neste verso; compare o som e a grafia com "${chunk}".`
+        errorType: kind === 'phrasal_verb' ? 'l1_interference' : 'phonological',
+        reasonPt: distractorReason(distractorTexts[0])
       },
       {
         text: distractorTexts[1],
         errorType: 'grammatical',
-        reasonPt: `Atenção: "${distractorTexts[1]}" muda o sentido esperado neste trecho; observe a posição de "${chunk}" na frase.`
+        reasonPt: distractorReason(distractorTexts[1])
       }
     ]
   };

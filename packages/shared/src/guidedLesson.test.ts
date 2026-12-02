@@ -572,4 +572,64 @@ describe('Onda 2A — Seleção de âncoras, scaffolding adaptativo e fallback t
     expect(fb.guidedExercises.every(ex => ex.role === 'learning')).toBe(true);
     expect(fb.assessmentExercises.every(ex => ex.role === 'assessment')).toBe(true);
   });
+
+  it('ressalva 3: distratores do fallback têm reasonPt específico e honesto (não circular, sem regra universal, sem claim de áudio)', () => {
+    for (const level of ['beginner', 'guided', 'independent'] as const) {
+      const fallback = buildFallbackGuidedLesson(countOnMeSong, 52, level, {seed: 0});
+      for (const target of fallback.content.targets) {
+        const anchorText = fallback.anchors[target.excerptIndex].text;
+        expect(target.guidedDistractors).toHaveLength(2);
+        for (const dist of target.guidedDistractors) {
+          const reason = dist.reasonPt;
+          // Não vazio e não puramente circular: cita o alvo correto e o próprio distrator.
+          expect(reason.trim().length).toBeGreaterThan(20);
+          expect(reason).toContain(`"${dist.text}"`);
+          expect(reason).toContain(`"${target.chunk}"`);
+          // Honesto: o distrator realmente não aparece literalmente no verso (ou o texto admite que aparece).
+          const appears = containsLiteralChunk(anchorText, dist.text);
+          if (!appears) {
+            expect(reason).toMatch(/não aparece neste verso/);
+          }
+          // Sem regra universal ("nunca existe", "sempre em inglês") e sem claim sobre o áudio da gravação.
+          expect(reason.toLowerCase()).not.toMatch(/nunca existe|sempre em inglês|toda vez em inglês/);
+          expect(reason.toLowerCase()).not.toMatch(/a entonação|o cantor|a melodia|o ritmo da gravação/);
+        }
+      }
+    }
+  });
+
+  it('ressalva 4: phoneticGuidePt do fallback nunca é vazio e é honesto (pista determinística ou aviso transparente de IA)', () => {
+    // Trecho com contração ("I'll"), 'cause, -ed e /ʌ/ para exercitar as pistas determinísticas.
+    const phoneticSong: LyricRow[] = [
+      {start: 0.0, text: "I'll never let you down 'cause I love you", stanza: 0},
+      {start: 4.0, text: 'We walked and talked about the things we need', stanza: 0},
+      {start: 8.0, text: 'You can count on me like one two three', stanza: 1},
+      {start: 12.0, text: 'I think this matters more than you know', stanza: 1}
+    ];
+    for (const level of ['beginner', 'guided', 'independent'] as const) {
+      const fallback = buildFallbackGuidedLesson(phoneticSong, 40, level, {seed: 0});
+      for (const target of fallback.content.targets) {
+        const guide = target.phoneticGuidePt;
+        expect(guide.trim().length).toBeGreaterThan(0);
+        // Sempre transparente sobre não ter áudio OU sempre uma pista concreta (começa citando o chunk).
+        const honest =
+          /sem áudio/i.test(guide) || /só com a IA/i.test(guide) || guide.includes(`"${target.chunk}"`);
+        expect(honest).toBe(true);
+        // Nunca afirma como a gravação soa.
+        expect(guide.toLowerCase()).not.toMatch(/o cantor|a entonação sobe|a melodia/);
+      }
+    }
+
+    // Pista determinística fiel: 'cause reduz para /kəz/ "câz", nunca "cô".
+    const causeSong: LyricRow[] = [
+      {start: 0.0, text: "I run away 'cause I am scared tonight", stanza: 0},
+      {start: 4.0, text: 'But I will come back to you someday', stanza: 0}
+    ];
+    const causeFallback = buildFallbackGuidedLesson(causeSong, 20, 'guided', {seed: 0});
+    const causeTarget = causeFallback.content.targets.find(t => /cause/i.test(t.chunk));
+    if (causeTarget) {
+      expect(causeTarget.phoneticGuidePt).toMatch(/câz/);
+      expect(causeTarget.phoneticGuidePt).not.toMatch(/"cô"/);
+    }
+  });
 });
