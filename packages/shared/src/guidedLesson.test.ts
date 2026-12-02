@@ -290,6 +290,25 @@ describe('Onda 2A — Separação estrita learning vs assessment e perfil retroc
     expect(grade.learningTotal).toBe(4);
   });
 
+  it('learningStepsDone é string[] e sobrevive a JSON (localStorage), preservando idempotência pós-reidratação', () => {
+    const session = createSession(4);
+    applyAnswer(session, true, {role: 'learning', learningStepId: 'guided-beg-read-1'});
+    applyAnswer(session, true, {role: 'learning', learningStepId: 'guided-beg-read-2'});
+    expect(Array.isArray(session.learningStepsDone)).toBe(true);
+    expect(session.learningStepsDone).toEqual(['guided-beg-read-1', 'guided-beg-read-2']);
+
+    // Round-trip JSON como ocorre ao persistir/reidratar a sessão (um Set viraria {})
+    const rehydrated = JSON.parse(JSON.stringify(session)) as typeof session;
+    expect(rehydrated.learningStepsDone).toEqual(['guided-beg-read-1', 'guided-beg-read-2']);
+
+    // Repetir uma etapa já concluída após reidratar continua idempotente (0 XP)
+    const xpBefore = rehydrated.xp;
+    const repeat = applyAnswer(rehydrated, true, {role: 'learning', learningStepId: 'guided-beg-read-1'});
+    expect(repeat.gained).toBe(0);
+    expect(rehydrated.xp).toBe(xpBefore);
+    expect(rehydrated.learningStepsDone).toHaveLength(2);
+  });
+
   it('preserva retrocompatibilidade de lyricflow.profile.v1, salva preferredScaffolding e aplica cap de 120 chaves em chunkHistory', () => {
     // defaultProfile() permanece estritamente igual ao contrato v1
     expect(defaultProfile()).toEqual({

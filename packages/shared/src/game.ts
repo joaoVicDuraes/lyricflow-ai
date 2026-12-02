@@ -1077,10 +1077,10 @@ export function applyAnswer(
   } = options;
 
   if (role === 'learning') {
-    session.learningStepsDone ??= new Set<string>();
+    session.learningStepsDone ??= [];
     let gained = 0;
-    if (isCorrect && learningStepId && !session.learningStepsDone.has(learningStepId)) {
-      session.learningStepsDone.add(learningStepId);
+    if (isCorrect && learningStepId && !session.learningStepsDone.includes(learningStepId)) {
+      session.learningStepsDone.push(learningStepId);
       gained = 5;
       session.xp += gained;
     }
@@ -1157,8 +1157,8 @@ export function computeGrade(session: GameSession): LessonGrade {
     attempts
   };
   if (session.learningTotalSteps !== undefined || session.learningStepsDone !== undefined) {
-    grade.learningCompleted = session.learningStepsDone?.size ?? 0;
-    grade.learningTotal = session.learningTotalSteps ?? session.learningStepsDone?.size ?? 0;
+    grade.learningCompleted = session.learningStepsDone?.length ?? 0;
+    grade.learningTotal = session.learningTotalSteps ?? session.learningStepsDone?.length ?? 0;
   }
   return grade;
 }

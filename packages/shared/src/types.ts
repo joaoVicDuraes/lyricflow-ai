@@ -135,7 +135,7 @@ export interface GameSession {
   completedStanzas: Set<number>;
   registerDone: Set<number>;
   practiceMode: boolean;
-  learningStepsDone?: Set<string>;
+  learningStepsDone?: string[];
   learningTotalSteps?: number;
   scaffoldingLevel?: ScaffoldingLevel;
 }
