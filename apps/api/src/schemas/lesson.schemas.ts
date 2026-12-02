@@ -22,5 +22,20 @@ export const analysisRequestSchema = z.object({
   after: z.string().trim().max(300).optional()
 });
 
+export const lessonPlanAnchorInputSchema = z.object({
+  rowIndex: z.coerce.number().int().min(0, 'Índice de verso inválido.'),
+  text: z.string().trim().min(1, 'Verso âncora inválido.').max(300),
+  before: z.string().trim().max(300).optional(),
+  after: z.string().trim().max(300).optional()
+});
+
+export const lessonPlanRequestSchema = z.object({
+  track: trackInputSchema,
+  anchors: z.array(lessonPlanAnchorInputSchema).min(1).max(6).optional(),
+  seed: z.coerce.number().int().min(0).max(1000).optional().default(0)
+});
+
 export type TrackPayload = z.infer<typeof trackInputSchema>;
 export type AnalysisRequest = z.infer<typeof analysisRequestSchema>;
+export type LessonPlanAnchorInput = z.infer<typeof lessonPlanAnchorInputSchema>;
+export type LessonPlanRequest = z.infer<typeof lessonPlanRequestSchema>;

@@ -1,5 +1,7 @@
 import {useMemo, useState, type FormEvent} from 'react';
 import {
+  AlertCircle,
+  AudioLines,
   CheckCircle2,
   Compass,
   Crown,
@@ -9,7 +11,6 @@ import {
   Music2,
   Play,
   Search,
-  Sparkles,
   Star,
   Trophy
 } from 'lucide-react';
@@ -37,6 +38,7 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
   const [results, setResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchStatus, setSearchStatus] = useState('');
+  const [searchError, setSearchError] = useState('');
   const [loadingStageId, setLoadingStageId] = useState<string | null>(null);
   const [trailError, setTrailError] = useState('');
 
@@ -72,6 +74,7 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
     if (!trimmed) return;
     setQuery(trimmed);
     setSearching(true);
+    setSearchError('');
     setSearchStatus('Buscando no Spotify…');
     setResults([]);
     try {
@@ -79,7 +82,8 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
       setResults(items);
       setSearchStatus(items.length ? '' : 'Nada encontrado. Tente outros termos.');
     } catch (error) {
-      setSearchStatus(error instanceof Error ? error.message : 'Erro na busca.');
+      setSearchStatus('');
+      setSearchError(error instanceof Error ? error.message : 'Erro na busca.');
     } finally {
       setSearching(false);
     }
@@ -112,36 +116,42 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
     <section className="flex-1 min-h-0 overflow-auto">
       {/* Hero Banner */}
       <div className="bg-gradient-to-r from-brand-navy via-brand-ocean to-brand-deep-teal text-white">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-7 sm:py-9">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-            <div>
+        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-9">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+            <div className="min-w-0">
               <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-brand-aqua">
-                <Sparkles className="h-3.5 w-3.5" />
+                <AudioLines className="h-3.5 w-3.5" aria-hidden="true" />
                 Seu painel de estudos
               </p>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">
                 Escolha como treinar seu inglês hoje
               </h1>
-              <p className="text-sm text-white/80 mt-1 max-w-xl">
+              <p className="text-sm text-white/90 mt-1 max-w-xl">
                 Avance pelas fases desbloqueáveis da Trilha de Desafios ou explore livremente qualquer música do Spotify.
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-              <div className="px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
-                <span className="text-[11px] uppercase tracking-wider text-white/70 font-semibold block">Nível</span>
-                <strong className="text-lg font-extrabold text-brand-aqua">Nv. {levelInfo.level}</strong>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 md:flex-none min-w-0">
+              <div className="px-2.5 sm:px-3.5 py-2.5 rounded-2xl bg-brand-navy/65 border border-white/20 min-w-0">
+                <span className="text-xs uppercase tracking-wide text-white/90 font-semibold block truncate">Nível</span>
+                <strong className="text-base sm:text-lg font-extrabold text-brand-aqua tabular-nums whitespace-nowrap block">
+                  Nv. {levelInfo.level}
+                </strong>
               </div>
-              <div className="px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
-                <span className="text-[11px] uppercase tracking-wider text-white/70 font-semibold block">Ofensiva</span>
-                <strong className="text-lg font-extrabold text-amber-300 inline-flex items-center gap-1">
-                  <Flame className="h-4 w-4" />
+              <div className="px-2.5 sm:px-3.5 py-2.5 rounded-2xl bg-brand-navy/65 border border-white/20 min-w-0">
+                <span className="text-xs uppercase tracking-wide text-white/90 font-semibold block truncate">
+                  Ofensiva
+                </span>
+                <strong className="text-base sm:text-lg font-extrabold text-amber-300 inline-flex items-center gap-1 tabular-nums whitespace-nowrap">
+                  <Flame className="h-4 w-4 flex-none" aria-hidden="true" />
                   {profile.streak}d
                 </strong>
               </div>
-              <div className="px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs">
-                <span className="text-[11px] uppercase tracking-wider text-white/70 font-semibold block">Trilha</span>
-                <strong className="text-lg font-extrabold text-brand-mint">
+              <div className="px-2.5 sm:px-3.5 py-2.5 rounded-2xl bg-brand-navy/65 border border-white/20 min-w-0">
+                <span className="text-xs uppercase tracking-wide text-white/90 font-semibold block truncate">
+                  Trilha
+                </span>
+                <strong className="text-base sm:text-lg font-extrabold text-brand-mint tabular-nums whitespace-nowrap block">
                   {completedCount}/{primaryTrail.stages.length}
                 </strong>
               </div>
@@ -149,29 +159,43 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
           </div>
 
           {/* Seletor dos 2 modos */}
-          <div className="mt-6 inline-grid grid-cols-2 p-1 rounded-2xl bg-brand-navy/60 border border-white/15">
+          <div
+            role="tablist"
+            aria-label="Modo de estudo no Hub"
+            className="mt-6 inline-grid grid-cols-2 p-1 rounded-2xl bg-brand-navy/65 border border-white/20"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'trail'}
               onClick={() => setMode('trail')}
-              className={`inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition-all ${
+              className={`min-h-11 inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition-all ${
                 mode === 'trail'
                   ? 'bg-white text-brand-navy shadow-sm'
-                  : 'text-white/80 hover:text-white'
+                  : 'text-white/90 hover:text-white'
               }`}
             >
-              <Compass className="h-4 w-4 text-brand-royal" />
+              <Compass
+                className={`h-4 w-4 ${mode === 'trail' ? 'text-brand-royal' : 'text-brand-aqua'}`}
+                aria-hidden="true"
+              />
               <span>Trilha de Desafios</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'free'}
               onClick={() => setMode('free')}
-              className={`inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition-all ${
+              className={`min-h-11 inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-2.5 rounded-xl text-sm font-bold cursor-pointer transition-all ${
                 mode === 'free'
                   ? 'bg-white text-brand-navy shadow-sm'
-                  : 'text-white/80 hover:text-white'
+                  : 'text-white/90 hover:text-white'
               }`}
             >
-              <Music2 className="h-4 w-4 text-brand-teal" />
+              <Music2
+                className={`h-4 w-4 ${mode === 'free' ? 'text-brand-deep-teal' : 'text-brand-aqua'}`}
+                aria-hidden="true"
+              />
               <span>Estudo Livre</span>
             </button>
           </div>
@@ -185,22 +209,22 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
             {/* Cabeçalho da Trilha 1 */}
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-brand-mint/20 text-brand-deep-teal border border-brand-mint/40">
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-brand-mint/20 text-brand-navy border border-brand-mint/50">
                   {primaryTrail.badge}
                 </span>
                 <h2 className="text-xl font-extrabold text-brand-navy mt-2">{primaryTrail.name}</h2>
                 <p className="text-sm text-brand-slate mt-0.5">{primaryTrail.subtitle}</p>
               </div>
               <div className="flex-none flex sm:flex-col items-center sm:items-end gap-2">
-                <div className="inline-flex items-center gap-1.5 text-sm font-extrabold text-brand-navy">
-                  <Star className="h-4 w-4 text-amber-400 fill-amber-400" />
+                <div className="inline-flex items-center gap-1.5 text-sm font-extrabold text-brand-navy tabular-nums">
+                  <Star className="h-4 w-4 text-amber-500 fill-amber-400" aria-hidden="true" />
                   <span>
                     {totalStars} / {primaryTrail.stages.length * 3} estrelas
                   </span>
                 </div>
                 <div className="w-36 h-2 rounded-full bg-slate-200 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-brand-royal via-brand-aqua to-brand-mint transition-all duration-300"
+                    className="h-full rounded-full bg-gradient-to-r from-brand-royal via-brand-aqua to-brand-mint motion-safe:transition-all motion-safe:duration-300"
                     style={{width: `${Math.round((completedCount / primaryTrail.stages.length) * 100)}%`}}
                   />
                 </div>
@@ -208,8 +232,12 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
             </div>
 
             {trailError && (
-              <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-semibold">
-                {trailError}
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold"
+              >
+                <AlertCircle className="h-4 w-4 text-rose-600 flex-none mt-0.5" aria-hidden="true" />
+                <span>{trailError}</span>
               </div>
             )}
 
@@ -230,12 +258,12 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                         ? 'bg-white border-brand-mint/70 shadow-xs'
                         : isNext
                           ? 'bg-white border-brand-royal ring-2 ring-brand-royal/15 shadow-md shadow-brand-royal/10'
-                          : 'bg-slate-100/80 border-slate-200 opacity-75'
+                          : 'bg-slate-100/80 border-slate-200 opacity-85'
                     }`}
                   >
                     <div className="flex items-start sm:items-center gap-4 min-w-0">
                       <div
-                        className={`h-12 w-12 rounded-2xl flex-none grid place-items-center font-extrabold text-base ${
+                        className={`h-12 w-12 rounded-2xl flex-none grid place-items-center font-extrabold text-base tabular-nums ${
                           passed
                             ? 'bg-brand-mint text-brand-navy'
                             : isNext
@@ -244,23 +272,40 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                         }`}
                       >
                         {passed ? (
-                          <CheckCircle2 className="h-6 w-6" />
+                          <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
                         ) : unlocked ? (
                           stage.order
                         ) : (
-                          <Lock className="h-5 w-5" />
+                          <Lock className="h-5 w-5" aria-hidden="true" />
                         )}
                       </div>
 
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-canvas text-brand-ocean border border-slate-200">
+                          <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-canvas text-brand-ocean border border-slate-200">
                             Fase {stage.order} · {stage.levelLabel}
                           </span>
                           {passed && prog && (
-                            <span className="inline-flex items-center gap-1 text-xs font-bold text-brand-deep-teal">
-                              {'★'.repeat(prog.stars)}
-                              {'☆'.repeat(3 - prog.stars)} · Rank {prog.rank} ({prog.accuracy}%)
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-deep-teal tabular-nums">
+                              <span
+                                className="inline-flex items-center gap-0.5"
+                                aria-label={`${prog.stars} de 3 estrelas`}
+                              >
+                                {[1, 2, 3].map(n => (
+                                  <Star
+                                    key={n}
+                                    aria-hidden="true"
+                                    className={`h-3.5 w-3.5 ${
+                                      n <= prog.stars
+                                        ? 'text-amber-500 fill-amber-400'
+                                        : 'text-slate-300 fill-slate-200'
+                                    }`}
+                                  />
+                                ))}
+                              </span>
+                              <span>
+                                · Rank {prog.rank} ({prog.accuracy}%)
+                              </span>
                             </span>
                           )}
                         </div>
@@ -277,22 +322,22 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                           type="button"
                           disabled={loading || loadingStageId !== null}
                           onClick={() => void handleStartStage(stage)}
-                          className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm cursor-pointer transition-colors disabled:opacity-60 ${
+                          className={`w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm cursor-pointer transition-colors disabled:opacity-60 ${
                             isNext
                               ? 'bg-brand-royal hover:bg-brand-ocean text-white shadow-sm shadow-brand-royal/25'
                               : 'bg-canvas hover:bg-brand-mint/20 text-brand-navy border border-slate-200'
                           }`}
                         >
                           {loading ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
                           ) : (
-                            <Play className="h-4 w-4 fill-current" />
+                            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                           )}
-                          <span>{passed ? 'Rejogar fase' : 'Iniciar fase'}</span>
+                          <span>{loading ? 'Carregando…' : passed ? 'Rejogar fase' : 'Iniciar fase'}</span>
                         </button>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-200/70 text-brand-slate text-xs font-semibold">
-                          <Lock className="h-3.5 w-3.5" />
+                        <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-200/80 text-brand-navy text-xs font-semibold tabular-nums">
+                          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                           Conclua a fase {stage.order - 1} ({stage.minAccuracy}%+)
                         </span>
                       )}
@@ -304,10 +349,10 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
 
             {/* Preview Trilha 2 (SaaS Pro) */}
             {proTrail && (
-              <div className="rounded-2xl border border-dashed border-brand-teal/40 bg-gradient-to-r from-brand-navy/5 via-brand-aqua/5 to-brand-mint/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="rounded-2xl border border-dashed border-brand-deep-teal/40 bg-gradient-to-r from-brand-navy/5 via-brand-aqua/5 to-brand-mint/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-brand-navy text-brand-aqua">
-                    <Crown className="h-3.5 w-3.5" />
+                    <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                     {proTrail.badge}
                   </span>
                   <h3 className="text-lg font-extrabold text-brand-navy mt-2">{proTrail.name}</h3>
@@ -330,8 +375,13 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
 
               <form onSubmit={handleSubmit} role="search" className="mt-4 flex flex-col sm:flex-row gap-2.5">
                 <div className="relative flex-1 min-w-0">
-                  <Search className="h-5 w-5 text-brand-slate/70 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search
+                    className="h-5 w-5 text-brand-slate absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
                   <input
+                    id="trackSearch"
+                    name="trackSearch"
                     type="search"
                     value={query}
                     onChange={e => setQuery(e.target.value)}
@@ -339,16 +389,16 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                     autoComplete="off"
                     placeholder="Busque por música ou artista…"
                     aria-label="Buscar música"
-                    className="w-full pl-11 pr-4 py-3 rounded-xl bg-canvas border border-slate-200 text-brand-navy text-base focus:outline-none focus:ring-2 focus:ring-brand-royal focus:bg-white transition-colors"
+                    className="w-full min-h-11 pl-11 pr-4 py-3 rounded-xl bg-canvas border border-slate-200 text-brand-navy placeholder:text-brand-slate text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-royal focus:bg-white transition-colors"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={searching}
-                  className="px-6 py-3 rounded-xl bg-brand-royal hover:bg-brand-ocean disabled:opacity-60 text-white font-bold cursor-pointer inline-flex items-center justify-center gap-2 transition-colors"
+                  className="min-h-11 px-6 py-3 rounded-xl bg-brand-royal hover:bg-brand-ocean disabled:opacity-60 text-white font-bold cursor-pointer inline-flex items-center justify-center gap-2 transition-colors"
                 >
-                  {searching && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>Buscar</span>
+                  {searching && <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}
+                  <span>{searching ? 'Buscando…' : 'Buscar'}</span>
                 </button>
               </form>
 
@@ -359,14 +409,24 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                     key={term}
                     type="button"
                     onClick={() => void runSearch(term)}
-                    className="px-2.5 py-1 rounded-full bg-canvas hover:bg-brand-azure/15 border border-slate-200 hover:border-brand-azure text-xs font-semibold text-brand-navy cursor-pointer transition-colors"
+                    className="min-h-11 px-3.5 py-1.5 rounded-full bg-canvas hover:bg-brand-azure/15 border border-slate-200 hover:border-brand-azure text-xs font-semibold text-brand-navy cursor-pointer transition-colors"
                   >
                     {term}
                   </button>
                 ))}
               </div>
 
-              {searchStatus && (
+              {searchError && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold"
+                >
+                  <AlertCircle className="h-4 w-4 text-rose-600 flex-none mt-0.5" aria-hidden="true" />
+                  <span>{searchError}</span>
+                </div>
+              )}
+
+              {searchStatus && !searchError && (
                 <p role="status" className="mt-3 text-sm text-brand-slate">
                   {searchStatus}
                 </p>
@@ -383,7 +443,7 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                       <button
                         type="button"
                         onClick={() => onSelectTrack(item)}
-                        className="w-full flex items-center gap-3.5 p-3 rounded-2xl bg-white border border-slate-200 hover:border-brand-royal hover:shadow-sm text-left cursor-pointer transition-all"
+                        className="w-full min-h-11 flex items-center gap-3.5 p-3 rounded-2xl bg-white border border-slate-200 hover:border-brand-royal hover:shadow-sm text-left cursor-pointer transition-all"
                       >
                         {cover ? (
                           <img src={cover} alt="" className="h-13 w-13 rounded-xl object-cover bg-slate-200 flex-none" />
@@ -400,8 +460,8 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                           </span>
                         </div>
                         {saved?.rank && (
-                          <span className="flex-none inline-flex items-center gap-1 px-3 py-1 rounded-full bg-brand-mint/20 border border-brand-mint/50 text-brand-deep-teal text-xs font-bold">
-                            <Trophy className="h-3.5 w-3.5" />
+                          <span className="flex-none inline-flex items-center gap-1 px-3 py-1 rounded-full bg-brand-mint/20 border border-brand-mint/50 text-brand-navy text-xs font-bold tabular-nums">
+                            <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
                             Rank {saved.rank} · {saved.accuracy}%
                           </span>
                         )}
@@ -433,7 +493,7 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                             cover: score.cover || ''
                           })
                         }
-                        className="flex items-center gap-3 p-3 rounded-2xl bg-white border border-slate-200 hover:border-brand-royal text-left cursor-pointer transition-all"
+                        className="min-h-11 flex items-center gap-3 p-3 rounded-2xl bg-white border border-slate-200 hover:border-brand-royal text-left cursor-pointer transition-all"
                       >
                         {cover ? (
                           <img src={cover} alt="" className="h-12 w-12 rounded-xl object-cover bg-slate-200 flex-none" />
@@ -445,7 +505,7 @@ export function HubScreen({profile, onSelectTrack}: HubScreenProps) {
                             {score.title}
                           </strong>
                           <span className="block text-xs text-brand-slate truncate">{score.artist}</span>
-                          <span className="inline-block mt-1 text-[11px] font-bold text-brand-deep-teal">
+                          <span className="inline-block mt-1 text-xs font-bold text-brand-deep-teal tabular-nums">
                             Rank {score.rank} · {score.accuracy}%
                           </span>
                         </div>

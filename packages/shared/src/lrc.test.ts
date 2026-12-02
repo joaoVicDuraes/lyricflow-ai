@@ -1,5 +1,12 @@
 import {describe, it, expect} from 'vitest';
-import {parseLrc, activeIndex, assignStanzas, splitLongStanzas} from './lrc.js';
+import {
+  parseLrc,
+  activeIndex,
+  assignStanzas,
+  splitLongStanzas,
+  computeClipWindow,
+  MAX_SINGLE_LINE_RAW_SEC
+} from './lrc.js';
 
 describe('LRC & Stanzas', () => {
   it('ordena carimbos repetidos e preserva pausas instrumentais', () => {
@@ -29,5 +36,46 @@ describe('LRC & Stanzas', () => {
     expect(split[7].stanza).toBeNull();
     expect(split.map(r => r.start)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(splitLongStanzas(rows, 10).filter(r => r.text).map(r => r.stanza)).toEqual([0, 0, 0, 0, 0, 0, 0, 1, 1]);
+  });
+
+  it('encerra computeClipWindow em linha LRC vazia (pausa instrumental) e aplica teto MAX_SINGLE_LINE_RAW_SEC = 10', () => {
+    expect(MAX_SINGLE_LINE_RAW_SEC).toBe(10);
+
+    // Linha LRC vazia marca fim da frase cantada antes da pausa instrumental
+    const withInstrumentalBreak = [
+      {start: 10, text: 'I will always stay right here', stanza: 0},
+      {start: 14.5, text: '', stanza: null},
+      {start: 42, text: 'Next verse after solo', stanza: 1}
+    ];
+    const clipBreak = computeClipWindow(withInstrumentalBreak, 0, 90);
+    expect(clipBreak.rawStart).toBe(10);
+    expect(clipBreak.rawEnd).toBe(14.5);
+    expect(clipBreak.start).toBe(9);
+    expect(clipBreak.end).toBe(15.5);
+
+    // Sem linha vazia intermediária, aplica teto bruto de 10s (evita janela de 32s!)
+    const longGapWithoutEmptyRow = [
+      {start: 10, text: 'I will always stay right here', stanza: 0},
+      {start: 42, text: 'Next verse after long gap', stanza: 1}
+    ];
+    const clipCapped = computeClipWindow(longGapWithoutEmptyRow, 0, 90);
+    expect(clipCapped.rawStart).toBe(10);
+    expect(clipCapped.rawEnd).toBe(20);
+    expect(clipCapped.end).toBe(21);
+
+    // Último verso com outro instrumental longo (60s até o fim) também respeita teto de 10s
+    const lastLineLongOutro = [{start: 120, text: 'Final sung line before outro', stanza: 3}];
+    const clipOutro = computeClipWindow(lastLineLongOutro, 0, 180);
+    expect(clipOutro.rawStart).toBe(120);
+    expect(clipOutro.rawEnd).toBe(130);
+    expect(clipOutro.end).toBe(131);
+
+    // Integração parseLrc -> assignStanzas -> computeClipWindow com pausa instrumental e clamp em trackDuration
+    const parsed = parseLrc('[00:10.00]First sung line\n[00:14.50]\n[00:42.00]After instrumental');
+    const stanzas = assignStanzas(parsed);
+    const clipParsed = computeClipWindow(stanzas, 0, 14.8);
+    expect(clipParsed.rawStart).toBe(10);
+    expect(clipParsed.rawEnd).toBe(14.5);
+    expect(clipParsed.end).toBe(14.8);
   });
 });

@@ -1,4 +1,5 @@
-import {RotateCcw, Star} from 'lucide-react';
+import {useEffect, useRef} from 'react';
+import {RotateCcw, Star, X} from 'lucide-react';
 import {starsFromRank, type LessonGrade, type Rank, type TrailStage} from '@lyricflow/shared';
 
 interface SummaryModalProps {
@@ -12,11 +13,14 @@ interface SummaryModalProps {
 }
 
 const RANK_STYLE: Record<Rank, string> = {
-  S: 'bg-brand-aqua/20 text-brand-navy border-brand-aqua',
+  S: 'bg-brand-aqua/25 text-brand-navy border-brand-aqua',
   A: 'bg-brand-mint/25 text-brand-navy border-brand-mint',
   B: 'bg-brand-azure/15 text-brand-ocean border-brand-azure',
   C: 'bg-slate-100 text-brand-slate border-slate-300'
 };
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function SummaryModal({
   open,
@@ -27,25 +31,82 @@ export function SummaryModal({
   onNewRound,
   onBackToHub
 }: SummaryModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    const previousActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusables = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey) {
+        if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previousActive && previousActive.isConnected) {
+        previousActive.focus();
+      }
+    };
+  }, [open]);
+
   if (!open) return null;
 
   const stars = starsFromRank(grade.rank);
-  const passedTrail = Boolean(trailStage && grade.accuracy >= trailStage.minAccuracy);
+  const hasSelfReported = grade.selfReportedCount > 0;
+  const rankSCappedBySelfReport =
+    hasSelfReported && grade.verifiedAttempts > 0 && grade.accuracy >= 95 && grade.verifiedWrong === 0;
+  const passedTrail = Boolean(
+    completedAll && trailStage && grade.verifiedAttempts > 0 && grade.accuracy >= trailStage.minAccuracy
+  );
 
   return (
     <div
       onClick={e => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="absolute inset-0 z-20 bg-brand-navy/55 backdrop-blur-xs grid place-items-center p-5"
+      className="fixed inset-0 z-50 overflow-y-auto bg-brand-navy/60 backdrop-blur-xs flex items-start justify-center p-4 sm:p-6"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="summaryTitle"
-        className="w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-2xl p-7 text-center"
+        className="relative w-full max-w-md my-auto bg-white border border-slate-200 rounded-3xl shadow-2xl p-6 sm:p-7 text-center"
       >
-        <p className="text-xs font-extrabold uppercase tracking-widest text-brand-teal">
+        <button
+          ref={closeBtnRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Fechar resumo"
+          className="absolute top-3.5 right-3.5 min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl text-brand-slate hover:text-brand-navy hover:bg-canvas cursor-pointer transition-colors"
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+
+        <p className="text-xs font-extrabold uppercase tracking-widest text-brand-deep-teal">
           {trailStage ? `Trilha · Fase ${trailStage.order}` : 'Resumo da lição'}
         </p>
         <h2 id="summaryTitle" className="text-2xl font-extrabold text-brand-navy mt-1">
@@ -53,12 +114,13 @@ export function SummaryModal({
         </h2>
 
         {trailStage && (
-          <div className="flex justify-center gap-1.5 mt-3">
+          <div className="flex justify-center gap-1.5 mt-3" aria-label={`${stars} de 3 estrelas`}>
             {[1, 2, 3].map(n => (
               <Star
                 key={n}
+                aria-hidden="true"
                 className={`h-6 w-6 ${
-                  n <= stars ? 'text-amber-400 fill-amber-400' : 'text-slate-200 fill-slate-200'
+                  n <= stars ? 'text-amber-500 fill-amber-400' : 'text-slate-200 fill-slate-200'
                 }`}
               />
             ))}
@@ -72,54 +134,79 @@ export function SummaryModal({
         </div>
 
         {trailStage && (
-          <p className="text-xs font-semibold mb-4 text-brand-deep-teal">
+          <p className="text-xs font-semibold mb-3 text-brand-deep-teal tabular-nums">
             {passedTrail
               ? `Meta atingida (${grade.accuracy}% ≥ ${trailStage.minAccuracy}%) — próxima fase desbloqueada!`
-              : `Meta da fase: ${trailStage.minAccuracy}% de precisão para desbloquear a próxima.`}
+              : !completedAll && grade.verifiedAttempts > 0 && grade.accuracy >= trailStage.minAccuracy
+                ? `Conclua todos os exercícios (${grade.completed}/${grade.total}) mantendo ${trailStage.minAccuracy}%+ para desbloquear a próxima fase.`
+                : grade.verifiedAttempts === 0
+                  ? 'Responda itens verificados para registrar progresso nesta fase.'
+                  : `Meta da fase: ${trailStage.minAccuracy}% de precisão verificada para desbloquear a próxima.`}
           </p>
         )}
 
-        <div className="grid grid-cols-2 gap-2.5 mb-6">
+        <div className="grid grid-cols-2 gap-2.5 mb-4">
           <div className="bg-canvas border border-slate-200 rounded-2xl p-3">
-            <strong className="block text-xl font-extrabold text-brand-navy">{grade.accuracy}%</strong>
-            <span className="text-xs text-brand-slate">Precisão</span>
+            <strong className="block text-xl font-extrabold text-brand-navy tabular-nums">
+              {grade.verifiedAttempts === 0 ? '—' : `${grade.accuracy}%`}
+            </strong>
+            <span className="text-xs text-brand-slate">
+              {grade.verifiedAttempts === 0
+                ? 'Sem itens verificados'
+                : hasSelfReported
+                  ? 'Precisão verificada'
+                  : 'Precisão'}
+            </span>
           </div>
           <div className="bg-canvas border border-slate-200 rounded-2xl p-3">
-            <strong className="block text-xl font-extrabold text-brand-deep-teal">+{grade.xp} XP</strong>
+            <strong className="block text-xl font-extrabold text-brand-deep-teal tabular-nums">+{grade.xp} XP</strong>
             <span className="text-xs text-brand-slate">XP ganho</span>
           </div>
           <div className="bg-canvas border border-slate-200 rounded-2xl p-3">
-            <strong className="block text-xl font-extrabold text-brand-royal">x{grade.bestCombo}</strong>
+            <strong className="block text-xl font-extrabold text-brand-royal tabular-nums">x{grade.bestCombo}</strong>
             <span className="text-xs text-brand-slate">Melhor combo</span>
           </div>
           <div className="bg-canvas border border-slate-200 rounded-2xl p-3">
-            <strong className="block text-xl font-extrabold text-brand-navy">
+            <strong className="block text-xl font-extrabold text-brand-navy tabular-nums">
               {grade.completed}/{grade.total}
             </strong>
             <span className="text-xs text-brand-slate">Exercícios</span>
           </div>
         </div>
 
+        {hasSelfReported && (
+          <div className="mb-5 rounded-2xl bg-brand-azure/10 border border-brand-azure/30 px-3.5 py-2.5 text-xs text-brand-navy space-y-1">
+            <p className="font-semibold tabular-nums">
+              {grade.verifiedCorrect}/{grade.verifiedAttempts} verificados · {grade.selfReportedCount} autodeclarado(s)
+            </p>
+            {rankSCappedBySelfReport && (
+              <p className="text-brand-ocean font-medium">
+                Rank S requer Speaking verificado por microfone (teto Rank A com prática autodeclarada).
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap justify-center gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-slate-200 hover:border-brand-royal text-brand-navy text-xs sm:text-sm font-bold cursor-pointer"
+            className="min-h-11 px-4 py-2.5 rounded-xl border border-slate-200 hover:border-brand-royal text-brand-navy text-xs sm:text-sm font-bold cursor-pointer transition-colors"
           >
             Revisar aula
           </button>
           <button
             type="button"
             onClick={onNewRound}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-brand-teal/40 bg-brand-teal/10 hover:bg-brand-teal/20 text-brand-deep-teal text-xs sm:text-sm font-bold cursor-pointer"
+            className="min-h-11 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-brand-deep-teal/35 bg-brand-deep-teal/10 hover:bg-brand-deep-teal/20 text-brand-navy text-xs sm:text-sm font-bold cursor-pointer transition-colors"
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
             Nova rodada
           </button>
           <button
             type="button"
             onClick={onBackToHub}
-            className="px-5 py-2.5 rounded-xl bg-brand-royal hover:bg-brand-ocean text-white text-xs sm:text-sm font-bold cursor-pointer shadow-sm"
+            className="min-h-11 px-5 py-2.5 rounded-xl bg-brand-royal hover:bg-brand-ocean text-white text-xs sm:text-sm font-bold cursor-pointer shadow-sm transition-colors"
           >
             {trailStage ? 'Voltar para a Trilha' : 'Outra música'}
           </button>

@@ -30,6 +30,24 @@ const LEADING_PREP_RE =
 const TRAILING_INCOMPLETE_RE =
   /\b(and|but|or|so|to|for|with|of|in|on|at|the|a|an|my|your|our|their|his|her|that|which|who|if|when|while|because|'cause|cause|than|into|from|will|would|could|should|can|gonna|wanna|gotta|must|might)[,\s-]*$/i;
 
+// Contrações catafóricas no fim do verso ("when it's", "that's", "I'm") preservando negativas elípticas ("I don't", "you can't")
+const TRAILING_CATAPHORIC_CONTRACTION_RE = /\b[a-z]+['\u2018\u2019](?:s|re|ve|ll|d|m)[,\s.…-]*$/i;
+
+const EXPLICIT_TYPO_WORDS = new Set(['andd', 'youu']);
+
+const DOUBLE_FINAL_CONSONANT_WHITELIST = new Set([
+  'add', 'odd', 'egg', 'ebb', 'err', 'inn', 'butt', 'mutt', 'putt', 'mitt', 'watt',
+  'fizz', 'jazz', 'buzz', 'fuzz', 'muff', 'puff', 'cuff', 'stuff', 'cliff', 'stiff',
+  'sniff', 'off', 'staff', 'bluff', 'fluff', 'whiff', 'scuff', 'sheriff', 'boycott',
+  'app', 'matt', 'scott', 'todd', 'ann', 'lynn', 'finn', 'glenn',
+  'pitt', 'brett', 'purr', 'burr', 'whirr'
+]);
+
+const ARCHAIC_PRONOUNS_RE = /\b(thou|thy|thine|unto)\b/i;
+
+const EXPLICIT_LANGUAGE_RE =
+  /\b(fuck(?:er|ers|ed|ing|in'?|s)?|motherfuck(?:er|ers|ed|ing|in'?|s)?|shit(?:s|ty|ted|ting|head)?|bullshit|bitch(?:es|ing|in'?|y)?|asshole(?:s)?|bastard(?:s)?|cunt(?:s)?|dick(?:s|head)?|puss(?:y|ies)|slut(?:s)?|whore(?:s)?|cock(?:s|sucker)?|nigga(?:s)?|nigger(?:s)?)\b/i;
+
 const CONVERSATIONAL_SUBJECTS = new Set([
   'i','you','we','they','he','she','it','im','youre','were','theyre','hes','shes','its',
   'ive','youve','weve','theyve','ill','youll','well','id','youd','thats','theres','heres',
@@ -39,7 +57,7 @@ const CONVERSATIONAL_SUBJECTS = new Set([
 
 const HIGH_FREQ_VERBS = new Set([
   'am','is','are','was','were','be','been','being','have','has','had','do','does','did',
-  'dont','doesnt','didnt','cant','cannot','could','couldnt','wont','would','wouldnt',
+  'dont','doesnt','didnt','can','cant','cannot','could','couldnt','wont','would','wouldnt',
   'should','shouldnt','must','might','may','will','need','needs','needed','want','wants',
   'wanted','wanna','gonna','gotta','know','knows','knew','think','thinks','thought','feel',
   'feels','felt','tell','tells','told','ask','asks','asked','call','calls','called','stay',
@@ -76,8 +94,28 @@ const EVERYDAY_CONSTRUCTIONS = [
   /\b(i need to|i want to|i have to|i don't know|i didn't know|i can't believe|you can|do you|did you|can you|could you|would you|let me|tell me|make sure|used to|going to|try to|trying to|no matter|even if|every time|as long as|right now|all the time|in the end)\b/i
 ];
 
+const LEADING_APOSTROPHE_CONTRACTIONS = new Set([
+  "'cause", "'til", "'till", "'em", "'round", "'bout", "'n'", "'n", "'fore", "'neath", "'tween", "'tis", "'twas"
+]);
+
 function tokenize(text: string): string[] {
-  return (text.match(/[A-Za-z]+(?:['\u2019][A-Za-z]+)*/g) || []).map(w => w.replace(/[\u2018\u2019]/g, "'"));
+  const regex = /(?:['\u2018\u2019][A-Za-z]+(?:['\u2018\u2019][A-Za-z]+)*['\u2018\u2019]?|[A-Za-z]+(?:['\u2018\u2019][A-Za-z]+)*)/g;
+  const tokens: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    let word = m[0].replace(/[\u2018\u2019]/g, "'");
+    const lower = word.toLowerCase();
+    if (lower !== "'n'") {
+      if (word.endsWith("'")) {
+        word = word.slice(0, -1);
+      }
+      if (word.startsWith("'") && !LEADING_APOSTROPHE_CONTRACTIONS.has(word.toLowerCase())) {
+        word = word.slice(1);
+      }
+    }
+    if (word) tokens.push(word);
+  }
+  return tokens;
 }
 
 function normWord(word: string): string {
@@ -101,11 +139,42 @@ export function countSentenceOccurrences(rows: LyricRow[]): Map<string, number> 
   return counts;
 }
 
+export function hasLikelyTypo(text: string, rows: LyricRow[] = []): boolean {
+  const words = tokenize(text);
+  if (!words.length) return false;
+  const normalized = words.map(normWord);
+  const songHasArchaic = rows.some(r => ARCHAIC_PRONOUNS_RE.test(r?.text || ''));
+  for (const w of normalized) {
+    if (!w) continue;
+    if (EXPLICIT_TYPO_WORDS.has(w)) return true;
+    if (w === 'thee' && !songHasArchaic) return true;
+    if (INTERJECTION_WORDS.has(w)) continue;
+    if (/([a-z])\1\1+/.test(w)) return true;
+    if (/(aa|ii|uu)$/.test(w)) return true;
+    if (/([bcdfghjkmnpqrtvwxy])\1$/.test(w) && !DOUBLE_FINAL_CONSONANT_WHITELIST.has(w)) return true;
+  }
+  return false;
+}
+
+export function isPureInterjectionLine(text: string): boolean {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return true;
+  if (GENERIC_PATTERNS.some(re => re.test(trimmed))) return true;
+  const words = tokenize(trimmed);
+  if (!words.length) return true;
+  const normalized = words.map(normWord);
+  const interjectionCount = normalized.filter(w => INTERJECTION_WORDS.has(w)).length;
+  if (interjectionCount === words.length) return true;
+  if (HYPHEN_INTERJECTION_RE.test(trimmed) && interjectionCount / words.length >= 0.5) return true;
+  return false;
+}
+
 export interface ExcerptEvaluation {
   score: number;
   wordCount: number;
   occurrences: number;
   breakdown: ScoreFactor[];
+  containsExplicit?: boolean;
 }
 
 // Avalia a utilidade pedagógica de um verso isolado e retorna pontuação + breakdown detalhado para debug.
@@ -130,12 +199,17 @@ export function evaluateExcerptLine(
 
   if (!text) {
     add('verso vazio', -100);
-    return {score: -100, wordCount: 0, occurrences: 0, breakdown};
+    return {score: -100, wordCount: 0, occurrences: 0, breakdown, containsExplicit: false};
   }
 
   // 1. Falas genéricas / tags / introduções
   if (GENERIC_PATTERNS.some(re => re.test(text))) {
     add('fala genérica/intro', -85);
+  }
+
+  // 1b. Typos evidentes de transcrição da LRCLIB (sem alterar o texto original)
+  if (hasLikelyTypo(text, rows)) {
+    add('possível erro de transcrição (typo)', -65);
   }
 
   // 2. Comprimento (penaliza fortemente versos muito curtos ou longos demais)
@@ -200,7 +274,7 @@ export function evaluateExcerptLine(
     add('fragmento preposicional (depende do anterior)', -34);
     incompletePenalty++;
   }
-  if (TRAILING_INCOMPLETE_RE.test(text)) {
+  if (TRAILING_INCOMPLETE_RE.test(text) || TRAILING_CATAPHORIC_CONTRACTION_RE.test(text)) {
     add('final truncado (depende do próximo)', -36);
     incompletePenalty++;
   } else if (/[,—–-]\s*$/.test(text)) {
@@ -240,8 +314,14 @@ export function evaluateExcerptLine(
   if (rawDuration >= 1.5 && rawDuration <= 8.5) add('duração ideal de áudio', 10);
   else if (rawDuration < 0.8) add('trecho de áudio curto demais', -20);
 
+  // 11. Linguagem explícita (classificação independente de CEFR; leve preferência por versos limpos)
+  const containsExplicit = EXPLICIT_LANGUAGE_RE.test(text);
+  if (containsExplicit) {
+    add('linguagem explícita (preferir verso limpo)', -20);
+  }
+
   const score = breakdown.reduce((sum, item) => sum + item.delta, 0);
-  return {score, wordCount, occurrences, breakdown};
+  return {score, wordCount, occurrences, breakdown, containsExplicit};
 }
 
 export function scoreExcerptLine(
@@ -279,7 +359,8 @@ export function selectBestExcerpts(
       wordCount: evaluated.wordCount,
       occurrences: evaluated.occurrences,
       breakdown: evaluated.breakdown,
-      clip: computeClipWindow(rows, i, trackDuration, AUDIO_CLIP_PADDING_SEC)
+      clip: computeClipWindow(rows, i, trackDuration, AUDIO_CLIP_PADDING_SEC),
+      containsExplicit: evaluated.containsExplicit
     };
     const existing = bestBySentence.get(key);
     if (!existing || candidate.score > existing.score) {

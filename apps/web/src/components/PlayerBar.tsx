@@ -7,6 +7,7 @@ interface PlayerBarProps {
   positionMs: number;
   durationMs: number;
   following: boolean;
+  showFollowToggle?: boolean;
   onTogglePlay: () => void;
   onSeek: (seconds: number) => void;
   onToggleFollow: (value: boolean) => void;
@@ -25,6 +26,7 @@ export function PlayerBar({
   positionMs,
   durationMs,
   following,
+  showFollowToggle = true,
   onTogglePlay,
   onSeek,
   onToggleFollow
@@ -34,7 +36,7 @@ export function PlayerBar({
   const max = durationMs || 1000;
 
   return (
-    <div className="flex-none flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4 bg-white border border-slate-200/90 rounded-2xl px-4 py-2.5 shadow-sm">
+    <div className="flex-none flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-4 bg-white border border-slate-200/90 rounded-2xl px-3 sm:px-4 py-2 shadow-sm">
       <button
         type="button"
         disabled={!ready}
@@ -42,13 +44,22 @@ export function PlayerBar({
         aria-label={playing ? 'Pausar' : 'Tocar'}
         className="flex-none h-11 w-11 rounded-full bg-brand-royal hover:bg-brand-ocean disabled:opacity-50 text-white grid place-items-center cursor-pointer shadow-sm shadow-brand-royal/25 transition-colors"
       >
-        {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current ml-0.5" />}
+        {playing ? (
+          <Pause className="h-5 w-5 fill-current" aria-hidden="true" />
+        ) : (
+          <Play className="h-5 w-5 fill-current ml-0.5" aria-hidden="true" />
+        )}
       </button>
 
-      <div className="flex-1 min-w-0 order-3 sm:order-2 basis-full sm:basis-auto flex items-center gap-2.5 text-xs font-semibold text-brand-slate">
+      <div
+        className={`flex-1 min-w-0 ${
+          showFollowToggle ? 'order-3 sm:order-2 basis-full sm:basis-auto' : ''
+        } flex items-center gap-2.5 text-xs font-semibold text-brand-slate`}
+      >
         <span className="tabular-nums w-9 text-right">{formatClock(displayPos)}</span>
         <input
           type="range"
+          name="trackPosition"
           min={0}
           max={max}
           step={100}
@@ -73,21 +84,23 @@ export function PlayerBar({
               setScrubValue(null);
             }
           }}
-          className="lyric-scrub flex-1 min-w-0 h-4 cursor-pointer"
+          className="lyric-scrub flex-1 min-w-0 h-5 cursor-pointer"
         />
         <span className="tabular-nums w-9">{formatClock(durationMs)}</span>
       </div>
 
-      <label className="order-2 sm:order-3 ml-auto sm:ml-0 inline-flex items-center gap-2 text-xs font-bold text-brand-slate cursor-pointer select-none whitespace-nowrap">
-        <input
-          type="checkbox"
-          checked={following}
-          onChange={e => onToggleFollow(e.target.checked)}
-          className="sr-only peer"
-        />
-        <span className="relative w-9 h-5 rounded-full bg-slate-200 peer-checked:bg-brand-teal transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-white after:shadow-xs after:transition-transform peer-checked:after:translate-x-4" />
-        <span>Acompanhar</span>
-      </label>
+      {showFollowToggle && (
+        <label className="order-2 sm:order-3 ml-auto sm:ml-0 min-h-11 inline-flex items-center gap-2 text-xs font-bold text-brand-slate cursor-pointer select-none whitespace-nowrap">
+          <input
+            type="checkbox"
+            checked={following}
+            onChange={e => onToggleFollow(e.target.checked)}
+            className="sr-only peer"
+          />
+          <span className="relative w-9 h-5 rounded-full bg-slate-200 peer-checked:bg-brand-deep-teal peer-focus-visible:ring-2 peer-focus-visible:ring-brand-royal peer-focus-visible:ring-offset-2 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-white after:shadow-xs after:transition-transform peer-checked:after:translate-x-4" />
+          <span>Acompanhar</span>
+        </label>
+      )}
     </div>
   );
 }
