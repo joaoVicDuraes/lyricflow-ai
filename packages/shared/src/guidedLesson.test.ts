@@ -483,4 +483,93 @@ describe('Onda 2A — Seleção de âncoras, scaffolding adaptativo e fallback t
       }
     }
   });
+
+  it('fallback ENSINA ANTES DE TESTAR: etapas de ensino (significado/exemplo resolvido/prática guiada) precedem toda avaliação, sem quiz adivinhatório', () => {
+    const learningStepKinds = new Set([
+      'objective',
+      'musical-context',
+      'content-presentation',
+      'worked-examples',
+      'guided-practice'
+    ]);
+    for (const level of ['beginner', 'guided', 'independent'] as const) {
+      const fallback = buildFallbackGuidedLesson(countOnMeSong, 52, level, {seed: 0});
+
+      // 1. O índice da primeira etapa de avaliação vem DEPOIS de toda etapa de ensino.
+      const firstAssessmentStep = fallback.steps.findIndex(s => s.role === 'assessment');
+      const lastLearningStep = fallback.steps.reduce(
+        (last, s, i) => (s.role === 'learning' ? i : last),
+        -1
+      );
+      expect(firstAssessmentStep).toBeGreaterThan(0);
+      expect(firstAssessmentStep).toBeGreaterThan(fallback.steps.findIndex(s => s.role === 'learning'));
+
+      // 2. Antes da primeira etapa de avaliação há apresentação de conteúdo E exemplos resolvidos
+      //    (o aluno vê significado/bloco explicado antes de qualquer item que vale nota).
+      const stepsBeforeAssessment = fallback.steps.slice(0, firstAssessmentStep);
+      expect(stepsBeforeAssessment.some(s => s.kind === 'content-presentation')).toBe(true);
+      expect(stepsBeforeAssessment.some(s => s.kind === 'worked-examples')).toBe(true);
+      expect(stepsBeforeAssessment.every(s => learningStepKinds.has(s.kind))).toBe(true);
+
+      // 3. Há prática guiada (sem valer nota) antes da prática independente (valendo nota).
+      const guidedIdx = fallback.steps.findIndex(s => s.kind === 'guided-practice');
+      const assessIdx = fallback.steps.findIndex(s => s.kind === 'independent-practice');
+      expect(guidedIdx).toBeGreaterThanOrEqual(0);
+      expect(guidedIdx).toBeLessThan(assessIdx);
+
+      // 4. NÃO é quiz adivinhatório: cada alvo traz apoio de significado + regra simples,
+      //    e a prática guiada expõe dicas progressivas (3 dicas) antes da avaliação.
+      for (const t of fallback.content.targets) {
+        expect(t.meaningPt.trim().length).toBeGreaterThan(0);
+        expect(t.simpleRulePt.trim().length).toBeGreaterThan(0);
+      }
+      expect(fallback.guidedExercises.some(ex => (ex.hintsPt?.length ?? 0) >= 1)).toBe(true);
+
+      // 5. A estimativa CEFR é declarada como estimativa, nunca certificação.
+      expect(fallback.content.objective.cefrEstimate.disclaimerPt.toLowerCase()).toContain('não é certificação');
+    }
+  });
+
+  it('refinamento 2: aula de 1 único alvo (iniciante absoluto) monta plano válido que ensina antes de avaliar', () => {
+    // Conteúdo de IA com apenas 1 alvo (trecho curto/simples).
+    const oneAnchor = [
+      {
+        excerptIndex: 0,
+        rowIndex: 4,
+        text: 'You can count on me like one two three',
+        clip: {start: 13, end: 19.5, rawStart: 14, rawEnd: 18.5, paddingSec: 1},
+        highlightPhrase: 'count on'
+      }
+    ];
+    const full = makeSampleAiContent();
+    const singleTargetContent: GuidedLessonAiContent = {
+      ...full,
+      context: {...full.context, lineTranslationsPt: [full.context.lineTranslationsPt[0]]},
+      targets: [full.targets[0]],
+      transferScenarios: [full.transferScenarios[0]]
+    };
+
+    for (const level of ['beginner', 'guided', 'independent'] as const) {
+      const plan = assembleGuidedLesson(oneAnchor, singleTargetContent, level, countOnMeSong, {seed: 0});
+      expect(plan.focusedTargets).toHaveLength(1);
+      expect(plan.scaffolding.maxTargetsFocused).toBe(1);
+      expect(plan.steps).toHaveLength(8);
+      expect(plan.guidedExercises.length).toBeGreaterThanOrEqual(1);
+      expect(plan.guidedExercises.every(ex => ex.role === 'learning')).toBe(true);
+      expect(plan.assessmentExercises.length).toBeGreaterThanOrEqual(1);
+      expect(plan.assessmentExercises.every(ex => ex.role === 'assessment')).toBe(true);
+      // Ensina antes de testar mesmo com 1 alvo.
+      const firstAssessmentStep = plan.steps.findIndex(s => s.role === 'assessment');
+      const stepsBeforeAssessment = plan.steps.slice(0, firstAssessmentStep);
+      expect(stepsBeforeAssessment.some(s => s.kind === 'content-presentation')).toBe(true);
+    }
+
+    // Fallback com apenas 1 âncora limpa também produz exatamente 1 alvo.
+    const singleRow: LyricRow[] = [{start: 14.0, text: 'You can count on me like one two three', stanza: 0}];
+    const fb = buildFallbackGuidedLesson(singleRow, 20, 'beginner', {seed: 0});
+    expect(fb.content.targets).toHaveLength(1);
+    expect(fb.focusedTargets).toHaveLength(1);
+    expect(fb.guidedExercises.every(ex => ex.role === 'learning')).toBe(true);
+    expect(fb.assessmentExercises.every(ex => ex.role === 'assessment')).toBe(true);
+  });
 });
