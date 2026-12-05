@@ -1,5 +1,16 @@
 export type RegisterLevel = 'cotidiano' | 'informal' | 'nicho';
 export type Rank = 'S' | 'A' | 'B' | 'C';
+export type ScaffoldingLevel = 'beginner' | 'guided' | 'independent';
+export type ActivityRole = 'learning' | 'assessment';
+export type CefrEstimateLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
+export type GuidedActNumber = 1 | 2 | 3 | 4;
+
+export interface BilingualExample {
+  en: string;
+  pt: string;
+}
+
+export type AnswerVerification = 'verified' | 'self-reported';
 
 export interface Track {
   uri: string;
@@ -36,7 +47,7 @@ export interface VerseAnalysis {
   escuta: string;
   registro: string;
   nivel: RegisterLevel;
-  exemplos: [string, string];
+  exemplos: [BilingualExample, BilingualExample];
 }
 
 export interface StanzaAnalysis extends VerseAnalysis {
@@ -81,6 +92,7 @@ export interface TrailStage {
   levelLabel: string;
   minAccuracy: number;
   searchQuery: string;
+  recommendedScaffolding?: ScaffoldingLevel;
 }
 
 export interface Trail {
@@ -92,12 +104,22 @@ export interface Trail {
   stages: TrailStage[];
 }
 
+export interface ChunkMasteryRecord {
+  chunk: string;
+  attempts: number;
+  correct: number;
+  lastScaffolding: ScaffoldingLevel;
+  lastSeenAt: string;
+}
+
 export interface UserProfile {
   xp: number;
   streak: number;
   lastStudyDate: string;
   tracks: Record<string, TrackScore>;
   trailProgress: Record<string, TrailStageProgress>;
+  preferredScaffolding?: ScaffoldingLevel;
+  chunkHistory?: Record<string, ChunkMasteryRecord>;
 }
 
 export interface GameSession {
@@ -109,9 +131,13 @@ export interface GameSession {
   bestCombo: number;
   correct: number;
   wrong: number;
+  selfReported: number;
   completedStanzas: Set<number>;
   registerDone: Set<number>;
   practiceMode: boolean;
+  learningStepsDone?: string[];
+  learningTotalSteps?: number;
+  scaffoldingLevel?: ScaffoldingLevel;
 }
 
 export interface AnswerResult {
@@ -129,9 +155,15 @@ export interface LessonGrade {
   bestCombo: number;
   correct: number;
   wrong: number;
+  verifiedAttempts: number;
+  verifiedCorrect: number;
+  verifiedWrong: number;
+  selfReportedCount: number;
   completed: number;
   total: number;
   attempts: number;
+  learningCompleted?: number;
+  learningTotal?: number;
 }
 
 export interface ClozeChallenge {
@@ -175,6 +207,7 @@ export interface ScoredExcerpt {
   occurrences: number;
   breakdown: ScoreFactor[];
   clip: AudioClipWindow;
+  containsExplicit?: boolean;
 }
 
 export interface LessonExercise {
@@ -193,6 +226,12 @@ export interface LessonExercise {
   options?: string[];
   tokens?: string[];
   highlightPhrase?: string;
+  role?: ActivityRole;
+  targetId?: string;
+  hintPt?: string;
+  hintsPt?: string[];
+  diagnosticReasons?: Record<string, string>;
+  chunkBlocks?: string[];
 }
 
 export interface TextMatchEvaluation {
@@ -200,4 +239,131 @@ export interface TextMatchEvaluation {
   accuracy: number;
   matchedWords: number;
   totalWords: number;
+}
+
+export interface GuidedDiagnosticDistractor {
+  text: string;
+  errorType: 'l1_interference' | 'phonological' | 'grammatical';
+  reasonPt: string;
+}
+
+export interface CefrEstimate {
+  level: CefrEstimateLevel;
+  rationalePt: string;
+  disclaimerPt: string;
+}
+
+export interface LessonObjective {
+  title: string;
+  communicativeGoal: string;
+  cefrEstimate: CefrEstimate;
+  grammarOrSpeechFocus: string;
+  registerSummary: string;
+  nivel: RegisterLevel;
+}
+
+export interface StanzaContextCheck {
+  summaryPt: string;
+  lineTranslationsPt: string[];
+  globalQuestionPt: string;
+  correctOptionPt: string;
+  distractorOptionPt: string;
+}
+
+export interface GuidedTargetCard {
+  id: string;
+  excerptIndex: number;
+  chunk: string;
+  kind: 'phrasal_verb' | 'grammar_pattern' | 'idiom' | 'contraction_reduction';
+  meaningPt: string;
+  simpleRulePt: string;
+  contrastPtEn: string;
+  spokenText: string;
+  visualChunks: string[];
+  phoneticGuidePt: string;
+  connectedSpeechNote: string;
+  spokenVsSungTip: string;
+  nivel: RegisterLevel;
+  usageNote: string;
+  everydayExamples: [BilingualExample, BilingualExample];
+  guidedDistractors: [GuidedDiagnosticDistractor, GuidedDiagnosticDistractor];
+}
+
+export interface TransferScenario {
+  excerptIndex: number;
+  targetChunk: string;
+  situationPt: string;
+  contextMessageEn: string;
+  promptPt: string;
+  sentenceWithBlank: string;
+  answer: string;
+  distractors: [GuidedDiagnosticDistractor, GuidedDiagnosticDistractor];
+  explanationPt: string;
+}
+
+export interface GuidedLessonAiContent {
+  objective: LessonObjective;
+  context: StanzaContextCheck;
+  targets: GuidedTargetCard[];
+  transferScenarios: TransferScenario[];
+}
+
+export type GuidedLessonStepKind =
+  | 'objective'
+  | 'musical-context'
+  | 'content-presentation'
+  | 'worked-examples'
+  | 'guided-practice'
+  | 'independent-practice'
+  | 'everyday-transfer'
+  | 'learning-summary';
+
+export interface GuidedLessonAnchor {
+  excerptIndex: number;
+  rowIndex: number;
+  text: string;
+  clip: AudioClipWindow;
+  highlightPhrase?: string;
+}
+
+export interface GuidedLessonStep {
+  id: string;
+  stepNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  actNumber: GuidedActNumber;
+  actLabel: string;
+  kind: GuidedLessonStepKind;
+  role: ActivityRole;
+  title: string;
+  subtitle: string;
+  anchorIndices: number[];
+}
+
+export interface GuidedLessonScaffoldingConfig {
+  level: ScaffoldingLevel;
+  showLineTranslationsByDefault: boolean;
+  defaultTtsRate: 0.75 | 0.9 | 1.0;
+  allowTtsBeforeSungInAssessment: boolean;
+  allowProgressiveHintsInGuided: boolean;
+  allowUnlimitedRetriesInGuided: boolean;
+  maxTargetsFocused: number;
+  fastTrackExposition: boolean;
+}
+
+export interface GuidedLessonPlan {
+  version: 1;
+  source: 'ai' | 'fallback';
+  fallbackNoticePt?: string;
+  scaffolding: GuidedLessonScaffoldingConfig;
+  anchors: GuidedLessonAnchor[];
+  content: GuidedLessonAiContent;
+  focusedTargets: GuidedTargetCard[];
+  steps: GuidedLessonStep[];
+  guidedExercises: LessonExercise[];
+  assessmentExercises: LessonExercise[];
+  transferScenarios: TransferScenario[];
+}
+
+export interface GuidedLessonPlanResponse {
+  anchors: GuidedLessonAnchor[];
+  content: GuidedLessonAiContent;
 }

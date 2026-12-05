@@ -1,7 +1,7 @@
 import type {RegisterLevel} from '@lyricflow/shared';
 
 export interface LevelMeta {
-  dot: string;
+  dotClass: string;
   label: string;
   hint: string;
   badgeClass: string;
@@ -9,19 +9,19 @@ export interface LevelMeta {
 
 export const LEVELS: Record<RegisterLevel, LevelMeta> = {
   cotidiano: {
-    dot: '🟢',
+    dotClass: 'bg-emerald-600',
     label: 'Cotidiano geral',
     hint: 'Uso seguro e natural no dia a dia.',
-    badgeClass: 'bg-brand-mint/15 text-brand-deep-teal border-brand-mint/50'
+    badgeClass: 'bg-brand-mint/20 text-brand-navy border-brand-mint/60'
   },
   informal: {
-    dot: '🟡',
+    dotClass: 'bg-brand-royal',
     label: 'Informal / jovem',
     hint: 'Amigos, redes sociais e ambientes descontraídos.',
-    badgeClass: 'bg-brand-azure/12 text-brand-ocean border-brand-azure/40'
+    badgeClass: 'bg-brand-azure/15 text-brand-ocean border-brand-azure/40'
   },
   nicho: {
-    dot: '🔴',
+    dotClass: 'bg-rose-600',
     label: 'Gíria de nicho',
     hint: 'Bom entender, mas evite em contexto formal.',
     badgeClass: 'bg-rose-50 text-rose-800 border-rose-200'

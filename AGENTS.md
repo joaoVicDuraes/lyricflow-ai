@@ -39,3 +39,13 @@ Este repositório é um monorepo TypeScript (`npm workspaces`, Node.js 22+ ESM) 
 - Delegar tarefas focadas aos agentes em `.agents/agents/` respeitando o escopo de cada camada (`architect`, `frontend-engineer`, `backend-engineer`, `database-architect`, `qa-test-engineer`, `code-reviewer`).
 - Usar o agente `code-reviewer` (somente leitura) antes de encerrar mudanças multi-arquivo ou críticas de segurança.
 - Manter respostas, diffs e logs objetivos; evitar re-ler arquivos já conhecidos e inalterados.
+
+## Memória do Projeto (UPM — `.ai/`)
+
+Memória única do projeto para Codex, Antigravity e Kiro (todos leem este arquivo).
+
+- No início de cada sessão, rode o workflow `resume` de `.ai/WORKFLOWS.md`
+  (ler `.ai/CONTEXT.md`, `.ai/STATE.md`, `.ai/HANDOFF.md`).
+- Ao concluir uma tarefa relevante, rode o workflow `handoff`
+  (atualizar `.ai/STATE.md`, `.ai/HANDOFF.md` e `.ai/CHANGELOG.md`).
+- `.ai/` nunca recebe segredos (credenciais, tokens, chaves ou conteúdo de `.env`).

@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 import Fastify, {type FastifyInstance} from 'fastify';
 import fastifyStatic from '@fastify/static';
 import {ZodError} from 'zod';
-import {analysisRequestSchema, lyricsRequestSchema} from './schemas/lesson.schemas.js';
+import {analysisRequestSchema, lessonPlanRequestSchema, lyricsRequestSchema} from './schemas/lesson.schemas.js';
 import {createLessonService, HttpError, type LessonService} from './services/lesson.service.js';
 
 export interface BuildAppOptions {
@@ -63,6 +63,12 @@ export function buildApp({
     const body = analysisRequestSchema.parse(req.body);
     const card = await lessonService.analyze(body);
     return reply.header('Cache-Control', 'no-store').send(card);
+  });
+
+  app.post('/api/lesson-plan', async (req, reply) => {
+    const body = lessonPlanRequestSchema.parse(req.body);
+    const plan = await lessonService.generateLessonPlan(body);
+    return reply.header('Cache-Control', 'no-store').send(plan);
   });
 
   app.setErrorHandler((error, _req, reply) => {

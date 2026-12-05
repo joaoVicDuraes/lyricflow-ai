@@ -120,13 +120,17 @@ export function App() {
       });
   }, []);
 
-  const handleAwardXp = useCallback((amount: number) => {
+  const handleUpdateProfile = useCallback((updater: (prev: UserProfile) => UserProfile) => {
     setProfile(prev => {
-      const next = recordXp(prev, amount);
+      const next = updater(prev);
       saveProfile(next);
       return next;
     });
   }, []);
+
+  const handleAwardXp = useCallback((amount: number) => {
+    handleUpdateProfile(prev => recordXp(prev, amount));
+  }, [handleUpdateProfile]);
 
   const handleRecordScore = useCallback((track: Track, grade: LessonGrade, trailStage: TrailStage | null) => {
     setProfile(prev => {
@@ -193,6 +197,7 @@ export function App() {
           <LessonScreen
             track={selectedTrack}
             trailStage={selectedStage}
+            profile={profile}
             player={player}
             playerReady={playerReady}
             playing={playing}
@@ -203,6 +208,7 @@ export function App() {
             onEnsurePlayer={ensurePlayer}
             onAwardXp={handleAwardXp}
             onRecordScore={handleRecordScore}
+            onUpdateProfile={handleUpdateProfile}
             onBackToHub={handleBackToHub}
           />
         )}

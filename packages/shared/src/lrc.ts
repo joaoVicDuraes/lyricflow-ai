@@ -2,6 +2,10 @@ import type {AudioClipWindow, LyricRow} from './types.js';
 
 export const AUDIO_CLIP_PADDING_SEC = 1;
 
+// Um verso cantado de 4–12 palavras dura tipicamente 2–8s; janelas brutas >10s
+// indicam pausa instrumental ou outro sem timestamp e degradam foco auditivo e wordsPerSec.
+export const MAX_SINGLE_LINE_RAW_SEC = 10;
+
 export function parseLrc(source: string): LyricRow[] {
   const rows: LyricRow[] = [];
   for (const line of source.split(/\r?\n/)) {
@@ -33,11 +37,12 @@ export function computeClipWindow(
   const rawStart = Math.max(0, rows[absoluteIndex]?.start ?? 0);
   let rawEnd = Number.isFinite(trackDuration) && trackDuration > rawStart ? trackDuration : rawStart + 4;
   for (let i = absoluteIndex + 1; i < rows.length; i++) {
-    if (rows[i].text && rows[i].start > rawStart) {
+    if (rows[i].start > rawStart) {
       rawEnd = rows[i].start;
       break;
     }
   }
+  rawEnd = Math.min(rawEnd, rawStart + MAX_SINGLE_LINE_RAW_SEC);
   const start = Math.max(0, Number((rawStart - safePadding).toFixed(3)));
   const paddedEnd = Number((rawEnd + safePadding).toFixed(3));
   const end =
