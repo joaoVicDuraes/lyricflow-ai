@@ -1,12 +1,17 @@
 import {useEffect, useRef} from 'react';
-import {RotateCcw, Star, X} from 'lucide-react';
-import {starsFromRank, type LessonGrade, type Rank, type TrailStage} from '@lyricflow/shared';
+import {BookOpen, RotateCcw, Star, Volume2, X} from 'lucide-react';
+import {starsFromRank, type GuidedTargetCard, type LessonGrade, type Rank, type TrailStage} from '@lyricflow/shared';
 
 interface SummaryModalProps {
   open: boolean;
   completedAll: boolean;
   trailStage: TrailStage | null;
   grade: LessonGrade;
+  learnedTargets?: GuidedTargetCard[];
+  onSpeakTarget?: (text: string, id: string) => void;
+  speakingTargetId?: string | null;
+  learningCompleted?: number;
+  learningTotal?: number;
   onClose: () => void;
   onNewRound: () => void;
   onBackToHub: () => void;
@@ -27,6 +32,11 @@ export function SummaryModal({
   completedAll,
   trailStage,
   grade,
+  learnedTargets,
+  onSpeakTarget,
+  speakingTargetId,
+  learningCompleted,
+  learningTotal,
   onClose,
   onNewRound,
   onBackToHub
@@ -175,7 +185,7 @@ export function SummaryModal({
         </div>
 
         {hasSelfReported && (
-          <div className="mb-5 rounded-2xl bg-brand-azure/10 border border-brand-azure/30 px-3.5 py-2.5 text-xs text-brand-navy space-y-1">
+          <div className="mb-4 rounded-2xl bg-brand-azure/10 border border-brand-azure/30 px-3.5 py-2.5 text-xs text-brand-navy space-y-1">
             <p className="font-semibold tabular-nums">
               {grade.verifiedCorrect}/{grade.verifiedAttempts} verificados · {grade.selfReportedCount} autodeclarado(s)
             </p>
@@ -185,6 +195,57 @@ export function SummaryModal({
               </p>
             )}
           </div>
+        )}
+
+        {learningTotal !== undefined && learningTotal > 0 && (
+          <p className="mb-4 text-xs font-semibold text-brand-deep-teal tabular-nums">
+            Etapas de aprendizagem concluídas: {learningCompleted ?? 0}/{learningTotal}
+          </p>
+        )}
+
+        {learnedTargets && learnedTargets.length > 0 && (
+          <section className="mb-5 text-left rounded-2xl bg-canvas border border-slate-200 p-3.5 space-y-2.5">
+            <h3 className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-brand-ocean">
+              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              O que você aprendeu hoje
+            </h3>
+            <ul className="space-y-2">
+              {learnedTargets.map(target => {
+                const targetSpeechId = `summary-target-${target.id}`;
+                const isSpeaking = speakingTargetId === targetSpeechId;
+                return (
+                  <li
+                    key={target.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white border border-slate-200/80 px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <strong lang="en" className="block text-sm font-extrabold text-brand-navy truncate">
+                        {target.chunk}
+                      </strong>
+                      <span lang="pt-BR" className="block text-xs text-brand-slate leading-snug">
+                        {target.meaningPt}
+                      </span>
+                    </div>
+                    {onSpeakTarget && (
+                      <button
+                        type="button"
+                        aria-label={`Ouvir ${target.chunk}`}
+                        aria-pressed={isSpeaking}
+                        onClick={() => onSpeakTarget(target.chunk, targetSpeechId)}
+                        className={`flex-none min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                          isSpeaking
+                            ? 'bg-brand-royal text-white border-brand-royal'
+                            : 'bg-canvas border-slate-200 hover:border-brand-royal text-brand-navy'
+                        }`}
+                      >
+                        <Volume2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
 
         <div className="flex flex-wrap justify-center gap-2">

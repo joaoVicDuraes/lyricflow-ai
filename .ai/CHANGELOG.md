@@ -1,6 +1,13 @@
 # CHANGELOG — tarefas concluídas por data
 
-Base: `git log`. Mais recente no topo.
+Base: `git log` + sessões registradas. Mais recente no topo.
+
+## 2026-12-04
+- **Onda 2B.1 + 2C + 2D (`onda-2ab`):**
+  - **6 correções em `shared` + `api`:** `lesson.schemas.ts` / `lesson.service.ts` preservando `clip` e `highlightPhrase` reais e bloqueando `sentenceWithBlank` sem contexto; `guidedLesson.ts` filtrando `transferScenarios` por `focusedTargets`, alinhando `assess-beg-speaking` (`originalLine === answer`) e evitando colisão de versos/spoiler intra-avaliação; `guidedLesson.test.ts` corrigindo fixture `'cause` + novos testes TDD; `game.ts` normalizando apóstrofos curvos em `chunkHistory`.
+  - **Sub-onda 2C (`apps/web`):** `fetchLessonPlan` (timeout 50s + `AbortSignal` + `clip`), `speechSynthesis.ts` + `useSpeechSynthesis.ts` (watchdog + exclusão mútua Spotify ↔ TTS ↔ Mic), `useClipPlayer.ts`, `useSupportLevel.ts` (*fading* progressivo) e `recommendedScaffolding` em `trails.ts`.
+  - **Sub-onda 2D (`apps/web`):** UI completa da **Aula Guiada em 4 Atos / 8 Etapas** (`apps/web/src/components/lesson/*`, `lib/guidedUi.ts`), `SummaryModal` com Portfólio Comunicativo (`O que você aprendeu hoje`), `LessonScreen` com 2 abas limpas (`Aula Guiada` padrão na Trilha + `Raio-X Livre` intacto), feedback diagnóstico no erro avaliativo, contagem exata de etapas concluídas e reset consistente ao trocar nível de apoio.
+  - **Validação:** `typecheck` verde, **97/97 testes** (`shared` 51, `api` 11, `web` 35), `build` verde, Chrome DevTools MCP (`1440×900`, `768×1024`, `390×844`) e aprovações de `code-reviewer` e `english-learning-specialist`.
 
 ## 2026-12-03
 - **docs(ai): add Universal Project Memory** — criada a memória do projeto em `.ai/`

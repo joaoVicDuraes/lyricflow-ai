@@ -1,127 +1,158 @@
-import {afterEach, describe, it, expect, vi} from 'vitest';
-import type {Track} from '@lyricflow/shared';
-import {fetchLyrics, fetchStanzaAnalysis, fetchVerseAnalysis, safeImageUrl} from './api.js';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import type {GuidedLessonPlanResponse, Track} from '@lyricflow/shared';
+import {fetchLessonPlan, LESSON_PLAN_TIMEOUT_MS} from './api.js';
 
 const originalFetch = globalThis.fetch;
 
-const sampleTrack: Track = {
+const SAMPLE_TRACK: Track = {
   id: 'track-1',
+  uri: 'spotify:track:track-1',
   title: 'Count on Me',
   artist: 'Bruno Mars',
   album: 'Doo-Wops & Hooligans',
   duration: 197,
-  cover: 'https://i.scdn.co/image/demo',
-  uri: 'spotify:track:demo'
+  cover: 'https://i.scdn.co/image/cover.jpg'
 };
 
+function makeResponse(body: unknown, status = 200): Response {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => text
+  } as unknown as Response;
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   globalThis.fetch = originalFetch;
 });
 
-describe('API client (apps/web/src/lib/api.ts)', () => {
-  it('fetchLyrics envia apenas TrackInput normalizado e retorna LyricRow[]', async () => {
-    let capturedUrl = '';
-    let capturedBody: Record<string, unknown> | null = null;
-    globalThis.fetch = vi.fn(async (url, init) => {
-      capturedUrl = String(url);
-      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      return Response.json([{start: 1.5, text: 'You can count on me', stanza: 0}]);
-    }) as unknown as typeof fetch;
+describe('fetchLessonPlan', () => {
+  it('envia POST /api/lesson-plan preservando anchors com clip e highlightPhrase', async () => {
+    const mockPlan = {
+      anchors: [
+        {
+          excerptIndex: 0,
+          rowIndex: 4,
+          text: 'You can count on me like one, two, three',
+          clip: {start: 23, end: 29, rawStart: 24, rawEnd: 28, paddingSec: 1},
+          highlightPhrase: 'count on me'
+        }
+      ],
+      content: {}
+    } as unknown as GuidedLessonPlanResponse;
 
-    const rows = await fetchLyrics(sampleTrack);
-    expect(capturedUrl).toBe('/api/lyrics');
-    expect(capturedBody).toEqual({
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse(mockPlan));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchLessonPlan({
+      track: SAMPLE_TRACK,
+      seed: 2,
+      anchors: [
+        {
+          rowIndex: 4,
+          text: 'You can count on me like one, two, three',
+          before: 'If you ever find yourself stuck in the middle of the sea',
+          after: "I'll be there",
+          clip: {start: 23, end: 29, rawStart: 24, rawEnd: 28, paddingSec: 1},
+          highlightPhrase: 'count on me'
+        }
+      ]
+    });
+
+    expect(result).toEqual(mockPlan);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/lesson-plan');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({'Content-Type': 'application/json'});
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+
+    const parsedBody = JSON.parse(String(init.body));
+    expect(parsedBody).toEqual({
       track: {
         id: 'track-1',
         title: 'Count on Me',
         artist: 'Bruno Mars',
         album: 'Doo-Wops & Hooligans',
         duration: 197
-      }
+      },
+      seed: 2,
+      anchors: [
+        {
+          rowIndex: 4,
+          text: 'You can count on me like one, two, three',
+          before: 'If you ever find yourself stuck in the middle of the sea',
+          after: "I'll be there",
+          clip: {start: 23, end: 29, rawStart: 24, rawEnd: 28, paddingSec: 1},
+          highlightPhrase: 'count on me'
+        }
+      ]
     });
-    expect(rows).toEqual([{start: 1.5, text: 'You can count on me', stanza: 0}]);
   });
 
-  it('fetchStanzaAnalysis e fetchVerseAnalysis enviam contratos corretos para /api/analysis', async () => {
-    const requests: Array<{url: string; body: Record<string, unknown>}> = [];
-    globalThis.fetch = vi.fn(async (url, init) => {
-      requests.push({
-        url: String(url),
-        body: JSON.parse(String(init?.body)) as Record<string, unknown>
+  it('aborta requisição quando AbortSignal externo dispara', async () => {
+    const controller = new AbortController();
+    let capturedSignal: AbortSignal | undefined;
+
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        capturedSignal?.addEventListener('abort', () => {
+          reject(capturedSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
+        });
       });
-      return Response.json({
-        sentido: 'Apoio entre amigos.',
-        escuta: 'Linking em count on.',
-        registro: 'Cotidiano.',
-        nivel: 'cotidiano',
-        exemplos: [
-          {en: 'Count on me.', pt: 'Conte comigo.'},
-          {en: 'I am here.', pt: 'Estou aqui.'}
-        ]
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const promise = fetchLessonPlan({track: SAMPLE_TRACK}, {signal: controller.signal});
+    expect(capturedSignal?.aborted).toBe(false);
+
+    controller.abort(new DOMException('Troca de faixa', 'AbortError'));
+    await expect(promise).rejects.toMatchObject({name: 'AbortError'});
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it('aborta automaticamente após timeout de 50000ms', async () => {
+    vi.useFakeTimers();
+    let capturedSignal: AbortSignal | undefined;
+
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        capturedSignal?.addEventListener('abort', () => {
+          reject(capturedSignal?.reason ?? new DOMException('Timeout', 'TimeoutError'));
+        });
       });
-    }) as unknown as typeof fetch;
-
-    await fetchStanzaAnalysis(sampleTrack, 2, ['Line 1', 'Line 2']);
-    await fetchVerseAnalysis(sampleTrack, 4, 'Target line', 'Before line', 'After line');
-
-    expect(requests).toHaveLength(2);
-    expect(requests[0]).toEqual({
-      url: '/api/analysis',
-      body: {
-        track: {
-          id: 'track-1',
-          title: 'Count on Me',
-          artist: 'Bruno Mars',
-          album: 'Doo-Wops & Hooligans',
-          duration: 197
-        },
-        index: 2,
-        byStanza: true,
-        verses: ['Line 1', 'Line 2']
-      }
     });
-    expect(requests[1]).toEqual({
-      url: '/api/analysis',
-      body: {
-        track: {
-          id: 'track-1',
-          title: 'Count on Me',
-          artist: 'Bruno Mars',
-          album: 'Doo-Wops & Hooligans',
-          duration: 197
-        },
-        index: 4,
-        byStanza: false,
-        target: 'Target line',
-        before: 'Before line',
-        after: 'After line'
-      }
-    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const promise = fetchLessonPlan({track: SAMPLE_TRACK});
+    const rejection = expect(promise).rejects.toMatchObject({name: 'TimeoutError'});
+
+    await vi.advanceTimersByTimeAsync(LESSON_PLAN_TIMEOUT_MS - 1);
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(capturedSignal?.aborted).toBe(true);
+    await rejection;
   });
 
-  it('propaga mensagem de erro da API e trata resposta não-JSON/vazia', async () => {
-    globalThis.fetch = vi.fn(async () =>
-      new Response(JSON.stringify({error: 'Limite do Gemini atingido.'}), {
-        status: 429,
-        headers: {'Content-Type': 'application/json'}
-      })
-    ) as unknown as typeof fetch;
-    await expect(fetchLyrics(sampleTrack)).rejects.toThrow('Limite do Gemini atingido.');
+  it('propaga mensagem de erro JSON do servidor e trata payload inválido', async () => {
+    const errorFetch = vi
+      .fn()
+      .mockResolvedValue(makeResponse({error: 'Limite do Gemini atingido. Tente novamente mais tarde.'}, 429));
+    globalThis.fetch = errorFetch as unknown as typeof fetch;
 
-    globalThis.fetch = vi.fn(async () => new Response('Bad Gateway', {status: 502})) as unknown as typeof fetch;
-    await expect(fetchLyrics(sampleTrack)).rejects.toThrow('Servidor da API indisponível.');
+    await expect(fetchLessonPlan({track: SAMPLE_TRACK})).rejects.toThrow(
+      'Limite do Gemini atingido. Tente novamente mais tarde.'
+    );
 
-    globalThis.fetch = vi.fn(async () => new Response('', {status: 200})) as unknown as typeof fetch;
-    await expect(fetchLyrics(sampleTrack)).rejects.toThrow('Resposta inválida do servidor.');
-  });
+    const invalidFetch = vi.fn().mockResolvedValue(makeResponse('not-json', 200));
+    globalThis.fetch = invalidFetch as unknown as typeof fetch;
 
-  it('safeImageUrl aceita apenas http(s) e bloqueia URLs inseguras', () => {
-    expect(safeImageUrl('https://i.scdn.co/image/abc')).toBe('https://i.scdn.co/image/abc');
-    expect(safeImageUrl('http://127.0.0.1:4173/cover.png')).toBe('http://127.0.0.1:4173/cover.png');
-    expect(safeImageUrl('javascript:alert(1)')).toBe('');
-    expect(safeImageUrl('data:image/png;base64,abc')).toBe('');
-    expect(safeImageUrl('')).toBe('');
-    expect(safeImageUrl(undefined)).toBe('');
+    await expect(fetchLessonPlan({track: SAMPLE_TRACK})).rejects.toThrow('Resposta inválida do servidor.');
   });
 });

@@ -497,10 +497,6 @@ describe('Onda 2A — Seleção de âncoras, scaffolding adaptativo e fallback t
 
       // 1. O índice da primeira etapa de avaliação vem DEPOIS de toda etapa de ensino.
       const firstAssessmentStep = fallback.steps.findIndex(s => s.role === 'assessment');
-      const lastLearningStep = fallback.steps.reduce(
-        (last, s, i) => (s.role === 'learning' ? i : last),
-        -1
-      );
       expect(firstAssessmentStep).toBeGreaterThan(0);
       expect(firstAssessmentStep).toBeGreaterThan(fallback.steps.findIndex(s => s.role === 'learning'));
 
@@ -620,16 +616,147 @@ describe('Onda 2A — Seleção de âncoras, scaffolding adaptativo e fallback t
       }
     }
 
-    // Pista determinística fiel: 'cause reduz para /kəz/ "câz", nunca "cô".
+    // Pista determinística fiel: 'cause reduz para /kəz/ "câz", nunca "cô" (sem phrasal verb concorrente).
     const causeSong: LyricRow[] = [
-      {start: 0.0, text: "I run away 'cause I am scared tonight", stanza: 0},
-      {start: 4.0, text: 'But I will come back to you someday', stanza: 0}
+      {start: 0.0, text: "We drove far 'cause it rains", stanza: 0},
+      {start: 4.0, text: 'I stay home when it rains today', stanza: 0}
     ];
     const causeFallback = buildFallbackGuidedLesson(causeSong, 20, 'guided', {seed: 0});
     const causeTarget = causeFallback.content.targets.find(t => /cause/i.test(t.chunk));
-    if (causeTarget) {
-      expect(causeTarget.phoneticGuidePt).toMatch(/câz/);
-      expect(causeTarget.phoneticGuidePt).not.toMatch(/"cô"/);
+    expect(causeTarget).toBeDefined();
+    expect(causeTarget!.phoneticGuidePt).toMatch(/\/kəz\//);
+    expect(causeTarget!.phoneticGuidePt).toMatch(/câz/);
+    expect(causeTarget!.phoneticGuidePt).toMatch(/nunca\s+"cô"/);
+  });
+
+  it('correções cirúrgicas 2A: filtra transferScenarios por focusedTargets, alinha Speaking iniciante, evita colisão/spoiler e protege edge cases', () => {
+    const stanzaAnchors = countOnMeSong.slice(4, 8).map((row, idx) => ({
+      excerptIndex: idx,
+      rowIndex: idx + 4,
+      text: row.text,
+      clip: {start: row.start - 1, end: row.start + 5.5, rawStart: row.start, rawEnd: row.start + 4.5, paddingSec: 1},
+      highlightPhrase: undefined
+    }));
+
+    // Fix 2: transferScenarios filtrado por focusedTargets (beginner só foca t1 e t2 -> nunca recebe cenário de t3 "find out")
+    const reorderedTransferContent = makeSampleAiContent();
+    reorderedTransferContent.transferScenarios = [
+      reorderedTransferContent.transferScenarios[1], // find out (t3 — fora de focusedTargets no beginner!)
+      reorderedTransferContent.transferScenarios[0] // count on (t1 — dentro de focusedTargets no beginner!)
+    ];
+    const begFiltered = assembleGuidedLesson(stanzaAnchors, reorderedTransferContent, 'beginner', countOnMeSong, {
+      seed: 0
+    });
+    expect(begFiltered.transferScenarios).toHaveLength(1);
+    expect(begFiltered.transferScenarios[0].targetChunk).toBe('count on');
+
+    // Fallback de transferScenarios quando nenhum cenário bate com focusedTargets
+    const noMatchTransferContent = makeSampleAiContent();
+    noMatchTransferContent.transferScenarios = [noMatchTransferContent.transferScenarios[1]]; // só find out
+    const begFallbackTransfer = assembleGuidedLesson(stanzaAnchors, noMatchTransferContent, 'beginner', countOnMeSong, {
+      seed: 0
+    });
+    expect(begFallbackTransfer.transferScenarios).toHaveLength(1);
+    expect(begFallbackTransfer.transferScenarios[0].targetChunk).toBe('find out');
+
+    // Fix 3: assess-beg-speaking mantém originalLine === answer e highlightPhrase === t0.chunk
+    // Caso A: spokenText ("You can count on me.") está contido literalmente em a0.text -> usa spokenText
+    const begSpeakA = begFiltered.assessmentExercises.find(e => e.id === 'assess-beg-speaking')!;
+    expect(begSpeakA.originalLine).toBe('You can count on me.');
+    expect(begSpeakA.answer).toBe('You can count on me.');
+    expect(begSpeakA.highlightPhrase).toBe('count on');
+
+    // Caso B: spokenText diverge do verso cantado -> alinha ambos em a0.text
+    const divergingSpokenContent = makeSampleAiContent();
+    divergingSpokenContent.targets[0] = {
+      ...divergingSpokenContent.targets[0],
+      spokenText: 'I can always rely on your support.'
+    };
+    const begDiverging = assembleGuidedLesson(stanzaAnchors, divergingSpokenContent, 'beginner', countOnMeSong, {
+      seed: 0
+    });
+    const begSpeakB = begDiverging.assessmentExercises.find(e => e.id === 'assess-beg-speaking')!;
+    expect(begSpeakB.originalLine).toBe(stanzaAnchors[0].text);
+    expect(begSpeakB.answer).toBe(stanzaAnchors[0].text);
+    expect(begSpeakB.highlightPhrase).toBe('count on');
+
+    // Fix 4: quando t0 e t1 compartilham o mesmo excerptIndex (a0), Listening e Writing usam âncoras distintas sem spoiler
+    const collidingContent = makeSampleAiContent();
+    collidingContent.targets[1] = {
+      ...collidingContent.targets[1],
+      excerptIndex: 0,
+      chunk: 'one two'
+    };
+    const begNoSpoiler = assembleGuidedLesson(stanzaAnchors, collidingContent, 'beginner', countOnMeSong, {seed: 0});
+    const begRead = begNoSpoiler.assessmentExercises.find(e => e.id === 'assess-beg-reading')!;
+    const begListen = begNoSpoiler.assessmentExercises.find(e => e.id === 'assess-beg-listening')!;
+    const begWrite = begNoSpoiler.assessmentExercises.find(e => e.id === 'assess-beg-writing')!;
+    expect(begListen.rowIndex).not.toBe(begRead.rowIndex);
+    expect(begWrite.rowIndex).not.toBe(begRead.rowIndex);
+    expect(begWrite.rowIndex).not.toBe(begListen.rowIndex);
+
+    // Fix 4 também para guided e independent (writing evita âncoras de reading/listening quando disponíveis)
+    const midNoSpoiler = assembleGuidedLesson(stanzaAnchors, collidingContent, 'guided', countOnMeSong, {seed: 0});
+    const midRead = midNoSpoiler.assessmentExercises.find(e => e.id === 'assess-mid-reading')!;
+    const midListen = midNoSpoiler.assessmentExercises.find(e => e.id === 'assess-mid-listening')!;
+    const midWrite = midNoSpoiler.assessmentExercises.find(e => e.id === 'assess-mid-writing')!;
+    expect(midListen.rowIndex).not.toBe(midRead.rowIndex);
+    expect(midWrite.rowIndex).not.toBe(midRead.rowIndex);
+    expect(midWrite.rowIndex).not.toBe(midListen.rowIndex);
+
+    const indNoSpoiler = assembleGuidedLesson(stanzaAnchors, collidingContent, 'independent', countOnMeSong, {seed: 0});
+    const indRead = indNoSpoiler.assessmentExercises.find(e => e.id === 'assess-ind-reading')!;
+    const indListen = indNoSpoiler.assessmentExercises.find(e => e.id === 'assess-ind-listening')!;
+    const indWrite = indNoSpoiler.assessmentExercises.find(e => e.id === 'assess-ind-writing')!;
+    expect(indListen.rowIndex).not.toBe(indRead.rowIndex);
+    expect(indWrite.rowIndex).not.toBe(indRead.rowIndex);
+    expect(indWrite.rowIndex).not.toBe(indListen.rowIndex);
+
+    // Fix 6: selectGuidedAnchors tolera seed NaN; recordChunkPerformance normaliza apóstrofos curvos;
+    // buildDiagnosticClozeExercise nunca expõe resposta sem '_____'; buildHeuristicTarget nunca duplica distrator com chunk
+    expect(selectGuidedAnchors(countOnMeSong, 52, {seed: Number.NaN, maxAnchors: Number.NaN}).length).toBeGreaterThanOrEqual(2);
+
+    let p = recordChunkPerformance(defaultProfile(), 'I\u2019ll be', true, 'beginner', new Date('2026-12-01T10:00:00Z'));
+    p = recordChunkPerformance(p, "I'll be", false, 'guided', new Date('2026-12-01T11:00:00Z'));
+    expect(Object.keys(p.chunkHistory!)).toEqual(["i'll be"]);
+    expect(p.chunkHistory!["i'll be"]).toMatchObject({attempts: 2, correct: 1, lastScaffolding: 'guided'});
+
+    // Duplo fallback em buildDiagnosticClozeExercise mascara palavra >= 3 letras em vez de devolver verso sem lacuna
+    const unmatchableContent = makeSampleAiContent();
+    unmatchableContent.targets = [
+      {
+        ...unmatchableContent.targets[0],
+        excerptIndex: 0,
+        chunk: 'nonexistent chunk'
+      }
+    ];
+    const semiModalAnchor = [
+      {
+        excerptIndex: 0,
+        rowIndex: 0,
+        text: 'I gonna wanna you',
+        clip: {start: 0, end: 5, rawStart: 0, rawEnd: 4, paddingSec: 1}
+      }
+    ];
+    const doubleFallbackPlan = assembleGuidedLesson(
+      semiModalAnchor,
+      unmatchableContent,
+      'beginner',
+      [{start: 0, text: 'I gonna wanna you', stanza: 0}],
+      {seed: 0}
+    );
+    const maskedRead = doubleFallbackPlan.guidedExercises.find(e => e.kind === 'reading-cloze')!;
+    expect(maskedRead.maskedLine).toContain('_____');
+    expect(maskedRead.maskedLine).not.toBe('I gonna wanna you');
+    expect(maskedRead.options).toContain(maskedRead.answer);
+
+    // Fallback com palavra "stay" nunca coloca "stay" como distrator de si mesma
+    const staySong: LyricRow[] = [{start: 0, text: 'Stay here now', stanza: 0}];
+    const stayFb = buildFallbackGuidedLesson(staySong, 10, 'beginner', {seed: 0});
+    for (const t of stayFb.content.targets) {
+      for (const d of t.guidedDistractors) {
+        expect(d.text.toLowerCase()).not.toBe(t.chunk.toLowerCase());
+      }
     }
   });
 });

@@ -261,13 +261,23 @@ describe('Fastify API routes', () => {
       expect(blocked.statusCode).toBe(403);
       expect(blocked.headers['cache-control']).toBe('no-store');
 
-      // Validação Zod 400 (anchors vazio, > 6 anchors, seed negativo)
+      // Validação Zod 400 (anchors vazio, > 4 anchors, clip inválido end < start, seed negativo)
       for (const badPayload of [
         {track: {title: '', artist: 'Artist'}},
         {track: {title: 'Song', artist: 'Artist'}, anchors: []},
         {
           track: {title: 'Song', artist: 'Artist'},
-          anchors: Array.from({length: 7}, (_, i) => ({rowIndex: i, text: `Line ${i}`}))
+          anchors: Array.from({length: 5}, (_, i) => ({rowIndex: i, text: `Line ${i}`}))
+        },
+        {
+          track: {title: 'Song', artist: 'Artist'},
+          anchors: [
+            {
+              rowIndex: 0,
+              text: 'You can count on me',
+              clip: {start: 10, end: 5, rawStart: 11, rawEnd: 6, paddingSec: 1}
+            }
+          ]
         },
         {track: {title: 'Song', artist: 'Artist'}, seed: -1}
       ]) {
@@ -281,14 +291,21 @@ describe('Fastify API routes', () => {
         expect(invalid.headers['cache-control']).toBe('no-store');
       }
 
-      // Sucesso 200
+      // Sucesso 200 (incluindo clip real e highlightPhrase)
       const ok = await app.inject({
         method: 'POST',
         url: '/api/lesson-plan',
         headers: {host: '127.0.0.1:4174', origin: 'http://127.0.0.1:4173'},
         payload: {
           track: {title: 'Count on Me', artist: 'Bruno Mars'},
-          anchors: [{rowIndex: 0, text: 'You can count on me like one two three'}],
+          anchors: [
+            {
+              rowIndex: 0,
+              text: 'You can count on me like one two three',
+              clip: {start: 13, end: 19.5, rawStart: 14, rawEnd: 18.5, paddingSec: 1},
+              highlightPhrase: 'count on'
+            }
+          ],
           seed: 0
         }
       });

@@ -22,16 +22,30 @@ export const analysisRequestSchema = z.object({
   after: z.string().trim().max(300).optional()
 });
 
+export const audioClipWindowSchema = z
+  .object({
+    start: z.coerce.number().finite().nonnegative(),
+    end: z.coerce.number().finite().nonnegative(),
+    rawStart: z.coerce.number().finite().nonnegative(),
+    rawEnd: z.coerce.number().finite().nonnegative(),
+    paddingSec: z.coerce.number().finite().nonnegative()
+  })
+  .refine(c => c.end >= c.start && c.rawEnd >= c.rawStart, {
+    message: 'Janela de áudio inválida (end deve ser >= start).'
+  });
+
 export const lessonPlanAnchorInputSchema = z.object({
   rowIndex: z.coerce.number().int().min(0, 'Índice de verso inválido.'),
   text: z.string().trim().min(1, 'Verso âncora inválido.').max(300),
   before: z.string().trim().max(300).optional(),
-  after: z.string().trim().max(300).optional()
+  after: z.string().trim().max(300).optional(),
+  clip: audioClipWindowSchema.optional(),
+  highlightPhrase: z.string().trim().max(200).optional()
 });
 
 export const lessonPlanRequestSchema = z.object({
   track: trackInputSchema,
-  anchors: z.array(lessonPlanAnchorInputSchema).min(1).max(6).optional(),
+  anchors: z.array(lessonPlanAnchorInputSchema).min(1).max(4).optional(),
   seed: z.coerce.number().int().min(0).max(1000).optional().default(0)
 });
 

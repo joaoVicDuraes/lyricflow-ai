@@ -904,7 +904,10 @@ export function recordChunkPerformance(
   date = new Date()
 ): UserProfile {
   const cleaned = String(chunk || '').trim();
-  const key = cleaned.toLowerCase().replace(/\s+/g, ' ');
+  const key = cleaned
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
   if (!key) return profile;
 
   const prevHistory = profile.chunkHistory ? {...profile.chunkHistory} : {};

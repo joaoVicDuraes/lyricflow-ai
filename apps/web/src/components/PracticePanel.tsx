@@ -66,6 +66,7 @@ interface PracticePanelProps {
   onRestoreLives: (practiceMode: boolean) => void;
   onOpenSummary: () => void;
   onNewRound: () => void;
+  finishLabel?: string;
 }
 
 const PHASE_ICON: Record<LessonPhase, typeof BookOpen> = {
@@ -128,7 +129,8 @@ export function PracticePanel({
   onInspectRow,
   onRestoreLives,
   onOpenSummary,
-  onNewRound
+  onNewRound,
+  finishLabel
 }: PracticePanelProps) {
   const exercise = deck[currentIndex];
   const result = exercise ? results.get(exercise.id) : undefined;
@@ -367,9 +369,25 @@ export function PracticePanel({
               ))}
 
             {(exercise.kind === 'speaking-repeat' || exercise.kind === 'speaking-phrase') && (
-              <p lang="en" className="text-xl sm:text-2xl font-extrabold leading-snug">
-                <HighlightedSentence sentence={exercise.originalLine} phrase={exercise.highlightPhrase} />
-              </p>
+              <div className="space-y-1">
+                <p lang="en" className="text-xl sm:text-2xl font-extrabold leading-snug">
+                  <HighlightedSentence
+                    sentence={
+                      exercise.kind === 'speaking-repeat' && exercise.answer
+                        ? exercise.answer
+                        : exercise.originalLine
+                    }
+                    phrase={exercise.highlightPhrase}
+                  />
+                </p>
+                {exercise.kind === 'speaking-repeat' &&
+                  exercise.answer &&
+                  exercise.answer !== exercise.originalLine && (
+                    <p lang="en" className="text-xs font-medium text-white/85">
+                      Verso completo: {exercise.originalLine}
+                    </p>
+                  )}
+              </div>
             )}
 
             {exercise.kind === 'writing-dictation' &&
@@ -615,31 +633,38 @@ export function PracticePanel({
 
           {/* 5. WRITING (Lacuna digitada ou Ditado curto) */}
           {(exercise.kind === 'writing-fill' || exercise.kind === 'writing-dictation') && !result?.answered && (
-            <form onSubmit={handleWriteSubmit} className="flex flex-col sm:flex-row gap-2.5">
-              <input
-                id="practice-write-input"
-                name="practiceAnswer"
-                type="text"
-                value={typed}
-                onChange={e => setTyped(e.target.value)}
-                autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={
-                  exercise.kind === 'writing-dictation'
-                    ? 'Transcreva a frase que você ouviu em inglês…'
-                    : 'Digite a palavra que completa a frase…'
-                }
-                aria-label="Sua resposta escrita"
-                className="flex-1 min-w-0 min-h-11 px-4 py-3 rounded-2xl border-2 border-slate-200 bg-canvas focus:bg-white focus:border-brand-royal text-base font-semibold text-brand-navy placeholder:text-brand-slate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-royal"
-              />
-              <button
-                type="submit"
-                className="min-h-11 px-6 py-3 rounded-2xl bg-brand-royal hover:bg-brand-ocean text-white text-sm font-bold border-b-4 border-brand-ocean cursor-pointer active:translate-y-0.5 transition-all"
-              >
-                Verificar
-              </button>
-            </form>
+            <div className="space-y-2">
+              {exercise.hintPt && (
+                <p lang="pt-BR" className="text-xs font-semibold text-brand-ocean bg-brand-azure/10 border border-brand-azure/30 rounded-xl px-3 py-1.5">
+                  Dica: {exercise.hintPt}
+                </p>
+              )}
+              <form onSubmit={handleWriteSubmit} className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  id="practice-write-input"
+                  name="practiceAnswer"
+                  type="text"
+                  value={typed}
+                  onChange={e => setTyped(e.target.value)}
+                  autoFocus
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={
+                    exercise.kind === 'writing-dictation'
+                      ? 'Transcreva a frase que você ouviu em inglês…'
+                      : 'Digite a palavra que completa a frase…'
+                  }
+                  aria-label="Sua resposta escrita"
+                  className="flex-1 min-w-0 min-h-11 px-4 py-3 rounded-2xl border-2 border-slate-200 bg-canvas focus:bg-white focus:border-brand-royal text-base font-semibold text-brand-navy placeholder:text-brand-slate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-royal"
+                />
+                <button
+                  type="submit"
+                  className="min-h-11 px-6 py-3 rounded-2xl bg-brand-royal hover:bg-brand-ocean text-white text-sm font-bold border-b-4 border-brand-ocean cursor-pointer active:translate-y-0.5 transition-all"
+                >
+                  Verificar
+                </button>
+              </form>
+            </div>
           )}
 
           {/* Preservação da resposta do aluno para comparação visual com o gabarito */}
@@ -724,7 +749,7 @@ export function PracticePanel({
                         className="min-h-11 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-brand-deep-teal hover:bg-brand-ocean text-white text-sm font-bold shadow-xs cursor-pointer transition-colors"
                       >
                         <Trophy className="h-4 w-4" aria-hidden="true" />
-                        <span>Ver placar final</span>
+                        <span>{finishLabel || 'Ver placar final'}</span>
                       </button>
                     </>
                   )}

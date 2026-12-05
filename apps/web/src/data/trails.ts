@@ -16,7 +16,8 @@ export const TRAILS: Trail[] = [
         focus: 'Ritmo calmo, promessas e vocabulário do dia a dia',
         levelLabel: 'A2 · Base',
         minAccuracy: 70,
-        searchQuery: 'Count on Me Bruno Mars'
+        searchQuery: 'Count on Me Bruno Mars',
+        recommendedScaffolding: 'beginner'
       },
       {
         id: 'core-2',
@@ -26,7 +27,8 @@ export const TRAILS: Trail[] = [
         focus: 'Passado simples, emoções e pronúncia clara',
         levelLabel: 'A2+ · Escuta',
         minAccuracy: 70,
-        searchQuery: 'Someone Like You Adele'
+        searchQuery: 'Someone Like You Adele',
+        recommendedScaffolding: 'beginner'
       },
       {
         id: 'core-3',
@@ -36,7 +38,8 @@ export const TRAILS: Trail[] = [
         focus: 'Linking entre palavras e ritmo pop contínuo',
         levelLabel: 'B1 · Fluência',
         minAccuracy: 70,
-        searchQuery: 'Blinding Lights The Weeknd'
+        searchQuery: 'Blinding Lights The Weeknd',
+        recommendedScaffolding: 'guided'
       },
       {
         id: 'core-4',
@@ -46,7 +49,8 @@ export const TRAILS: Trail[] = [
         focus: 'Phrasal verbs, expressões idiomáticas e velocidade',
         levelLabel: 'B1+ · Expressões',
         minAccuracy: 70,
-        searchQuery: 'Counting Stars OneRepublic'
+        searchQuery: 'Counting Stars OneRepublic',
+        recommendedScaffolding: 'guided'
       },
       {
         id: 'core-5',
@@ -56,7 +60,8 @@ export const TRAILS: Trail[] = [
         focus: 'Connected speech avançado, reduções e gírias',
         levelLabel: 'B2 · Desafio Final',
         minAccuracy: 70,
-        searchQuery: 'Lose Yourself Eminem'
+        searchQuery: 'Lose Yourself Eminem',
+        recommendedScaffolding: 'independent'
       }
     ]
   },

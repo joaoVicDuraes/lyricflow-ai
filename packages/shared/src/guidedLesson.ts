@@ -100,7 +100,7 @@ function maskChunkInLine(line: string, chunk: string): string | null {
 
 function splitVisualChunks(line: string): string[] {
   const words = line.trim().split(/\s+/).filter(Boolean);
-  if (words.length <= 2) return words.length === 2 ? words : [line.trim(), line.trim()].filter(Boolean);
+  if (words.length <= 2) return words;
   const blockCount = words.length >= 8 ? 4 : words.length >= 5 ? 3 : 2;
   const baseSize = Math.floor(words.length / blockCount);
   const remainder = words.length % blockCount;
@@ -135,8 +135,9 @@ export function selectGuidedAnchors(
   trackDuration = 0,
   options: {maxAnchors?: number; seed?: number} = {}
 ): GuidedLessonAnchor[] {
-  const maxAnchors = Math.max(1, Math.min(4, Math.floor(options.maxAnchors ?? 4)));
-  const seed = Math.max(0, Math.floor(options.seed ?? 0));
+  const safeMax = Number.isFinite(options.maxAnchors) ? Math.floor(options.maxAnchors!) : 4;
+  const maxAnchors = Math.max(1, Math.min(4, safeMax));
+  const seed = Number.isFinite(options.seed) ? Math.max(0, Math.floor(options.seed!)) : 0;
 
   const best = selectBestExcerpts(rows, trackDuration, 24);
   if (!best.length) {
@@ -471,6 +472,43 @@ function buildDiagnosticClozeExercise(params: {
     seed,
     {mode: phase}
   );
+  if (cloze) {
+    return {
+      id,
+      round,
+      phase,
+      kind,
+      role,
+      targetId: target.id,
+      prompt,
+      rowIndex: anchor.rowIndex,
+      originalLine: anchor.text,
+      clip: anchor.clip,
+      excerptScore: 100,
+      excerptBreakdown: [],
+      maskedLine: cloze.maskedLine,
+      answer: cloze.answer,
+      options: cloze.options,
+      ...(hintsPt ? {hintPt: hintsPt[0], hintsPt} : {})
+    };
+  }
+
+  // Duplo fallback: mascara a 1ª palavra >= 3 letras para nunca expor resposta sem lacuna
+  const wordMatch = /[A-Za-z]{3,}(?:['\u2018\u2019][A-Za-z]+)*/.exec(anchor.text);
+  const fallbackAnswer = wordMatch ? wordMatch[0] : target.chunk.trim();
+  const fallbackMasked =
+    wordMatch && wordMatch.index !== undefined
+      ? anchor.text.slice(0, wordMatch.index) +
+        '_____' +
+        anchor.text.slice(wordMatch.index + wordMatch[0].length)
+      : '_____';
+  const fallbackDist = target.guidedDistractors
+    .map(d => d.text.trim())
+    .filter(d => d && d.toLowerCase() !== fallbackAnswer.toLowerCase());
+  const fallbackOptions = seededShuffle(
+    [fallbackAnswer, ...fallbackDist],
+    seed + anchor.rowIndex * 11 + fallbackAnswer.length
+  );
   return {
     id,
     round,
@@ -484,9 +522,9 @@ function buildDiagnosticClozeExercise(params: {
     clip: anchor.clip,
     excerptScore: 100,
     excerptBreakdown: [],
-    maskedLine: cloze?.maskedLine ?? anchor.text,
-    answer: cloze?.answer ?? target.chunk.trim(),
-    options: cloze?.options ?? [target.chunk.trim(), ...target.guidedDistractors.map(d => d.text.trim())],
+    maskedLine: fallbackMasked,
+    answer: fallbackAnswer,
+    options: fallbackOptions,
     ...(hintsPt ? {hintPt: hintsPt[0], hintsPt} : {})
   };
 }
@@ -750,6 +788,15 @@ export function assembleGuidedLesson(
   // 2. PRÁTICA INDEPENDENTE (SEMPRE role: 'assessment', valendo precisão/vidas/Rank/desbloqueio)
   const assessmentExercises: LessonExercise[] = [];
   const usedAssessmentAnswers = new Set<string>();
+  const usedAssessmentRows = new Set<number>();
+
+  const pickUnusedAnchor = (
+    preferred: GuidedLessonAnchor,
+    usedRows: ReadonlySet<number>
+  ): GuidedLessonAnchor => {
+    if (!usedRows.has(preferred.rowIndex)) return preferred;
+    return safeAnchors.find(a => !usedRows.has(a.rowIndex)) ?? preferred;
+  };
 
   if (focusedTargets.length && safeAnchors.length) {
     const t0 = focusedTargets[0];
@@ -775,10 +822,11 @@ export function assembleGuidedLesson(
         prompt: 'Sem dicas agora: escolha a expressão correta para completar o verso.'
       });
       usedAssessmentAnswers.add(normalizeAnswer(readEx.answer));
+      usedAssessmentRows.add(readEx.rowIndex);
       assessmentExercises.push(readEx);
 
-      // 2. Listening cloze (3 opções sobre alvo distinto ou palavra distinta via Onda 1.1)
-      if (focusedTargets.length >= 2) {
+      // 2. Listening cloze (evita colisão/spoiler quando t1 compartilha a0 e há outra âncora disponível)
+      if (focusedTargets.length >= 2 && a1.rowIndex !== a0.rowIndex) {
         const listenEx = buildDiagnosticClozeExercise({
           id: 'assess-beg-listening',
           round: 2,
@@ -792,33 +840,37 @@ export function assembleGuidedLesson(
           prompt: 'Ouça o trecho cantado e escolha a expressão que você reconheceu.'
         });
         usedAssessmentAnswers.add(normalizeAnswer(listenEx.answer));
+        usedAssessmentRows.add(listenEx.rowIndex);
         assessmentExercises.push(listenEx);
       } else {
+        const listenAnchor = pickUnusedAnchor(a0, usedAssessmentRows);
         const cloze = buildClozeChallenge(
-          [{start: a0.clip.rawStart, text: a0.text}],
+          [{start: listenAnchor.clip.rawStart, text: listenAnchor.text}],
           allRows,
           seed + 107,
           {mode: 'listening', excludedAnswers: usedAssessmentAnswers}
         );
         if (cloze) {
           usedAssessmentAnswers.add(normalizeAnswer(cloze.answer));
-          const threeOpts = cloze.options.length > 3
-            ? seededShuffle(
-                [cloze.answer, ...cloze.options.filter(o => o !== cloze.answer).slice(0, 2)],
-                seed + 109
-              )
-            : cloze.options;
+          usedAssessmentRows.add(listenAnchor.rowIndex);
+          const threeOpts =
+            cloze.options.length > 3
+              ? seededShuffle(
+                  [cloze.answer, ...cloze.options.filter(o => o !== cloze.answer).slice(0, 2)],
+                  seed + 109
+                )
+              : cloze.options;
           assessmentExercises.push({
             id: 'assess-beg-listening',
             round: 2,
             phase: 'listening',
             kind: 'listening-cloze',
             role: 'assessment',
-            targetId: t0.id,
+            targetId: t1.id,
             prompt: 'Ouça o trecho cantado e escolha a palavra que você reconheceu.',
-            rowIndex: a0.rowIndex,
-            originalLine: a0.text,
-            clip: a0.clip,
+            rowIndex: listenAnchor.rowIndex,
+            originalLine: listenAnchor.text,
+            clip: listenAnchor.clip,
             excerptScore: 100,
             excerptBreakdown: [],
             maskedLine: cloze.maskedLine,
@@ -826,25 +878,28 @@ export function assembleGuidedLesson(
             options: threeOpts
           });
         } else {
-          assessmentExercises.push(
-            buildDiagnosticClozeExercise({
-              id: 'assess-beg-listening',
-              round: 2,
-              phase: 'listening',
-              kind: 'listening-cloze',
-              role: 'assessment',
-              anchor: a0,
-              target: t0,
-              seed: seed + 107,
-              allRows,
-              prompt: 'Ouça o trecho cantado e escolha a expressão que você reconheceu.'
-            })
-          );
+          const fallbackListen = buildDiagnosticClozeExercise({
+            id: 'assess-beg-listening',
+            round: 2,
+            phase: 'listening',
+            kind: 'listening-cloze',
+            role: 'assessment',
+            anchor: a1,
+            target: t1,
+            seed: seed + 107,
+            allRows,
+            prompt: 'Ouça o trecho cantado e escolha a expressão que você reconheceu.'
+          });
+          usedAssessmentAnswers.add(normalizeAnswer(fallbackListen.answer));
+          usedAssessmentRows.add(fallbackListen.rowIndex);
+          assessmentExercises.push(fallbackListen);
         }
       }
 
-      // 3. Speaking repeat curto
-      const shortSpoken = t0.spokenText.trim() || a0.text;
+      // 3. Speaking repeat curto (coerência estrita leitura × áudio × ASR)
+      const spokenCandidate = t0.spokenText.trim();
+      const useSpokenCandidate = Boolean(spokenCandidate && containsLiteralChunk(a0.text, spokenCandidate));
+      const speakingText = useSpokenCandidate ? spokenCandidate : a0.text;
       assessmentExercises.push({
         id: 'assess-beg-speaking',
         round: 2,
@@ -854,15 +909,16 @@ export function assembleGuidedLesson(
         targetId: t0.id,
         prompt: 'Fale a frase curta em voz alta para checar o reconhecimento de palavras (ASR).',
         rowIndex: a0.rowIndex,
-        originalLine: a0.text,
+        originalLine: speakingText,
         clip: a0.clip,
         excerptScore: 100,
         excerptBreakdown: [],
-        answer: shortSpoken
+        highlightPhrase: t0.chunk,
+        answer: speakingText
       });
 
-      // 4. Writing fill de 1 palavra-chave (com dica de 1ª letra em hintPt, sem repetir lacuna de Listening)
-      const writeAnchor = a1.rowIndex !== a0.rowIndex ? a1 : a0;
+      // 4. Writing fill de 1 palavra-chave (prioriza âncora não usada em Reading/Listening)
+      const writeAnchor = pickUnusedAnchor(a1, usedAssessmentRows);
       const writeCloze = buildClozeChallenge(
         [{start: writeAnchor.clip.rawStart, text: writeAnchor.text}],
         allRows,
@@ -873,6 +929,7 @@ export function assembleGuidedLesson(
         ? {maskedLine: writeCloze.maskedLine, answer: writeCloze.answer}
         : pickWritingFillFallback(writeAnchor, usedAssessmentAnswers);
       usedAssessmentAnswers.add(normalizeAnswer(fill.answer));
+      usedAssessmentRows.add(writeAnchor.rowIndex);
       assessmentExercises.push({
         id: 'assess-beg-writing',
         round: 2,
@@ -900,6 +957,7 @@ export function assembleGuidedLesson(
       );
       if (rCloze) {
         usedAssessmentAnswers.add(normalizeAnswer(rCloze.answer));
+        usedAssessmentRows.add(a0.rowIndex);
         assessmentExercises.push({
           id: 'assess-mid-reading',
           round: 2,
@@ -931,18 +989,21 @@ export function assembleGuidedLesson(
           prompt: 'Leia o verso trabalhado e escolha a expressão correta.'
         });
         usedAssessmentAnswers.add(normalizeAnswer(diagRead.answer));
+        usedAssessmentRows.add(diagRead.rowIndex);
         assessmentExercises.push(diagRead);
       }
 
-      // 2. Listening cloze (4 opções via Onda 1.1)
+      // 2. Listening cloze (4 opções via Onda 1.1, evitando colisão com Reading quando possível)
+      const listenAnchor = pickUnusedAnchor(a1, usedAssessmentRows);
       const lCloze = buildClozeChallenge(
-        [{start: a1.clip.rawStart, text: a1.text}],
+        [{start: listenAnchor.clip.rawStart, text: listenAnchor.text}],
         allRows,
         seed + 211,
         {mode: 'listening', excludedAnswers: usedAssessmentAnswers}
       );
       if (lCloze) {
         usedAssessmentAnswers.add(normalizeAnswer(lCloze.answer));
+        usedAssessmentRows.add(listenAnchor.rowIndex);
         assessmentExercises.push({
           id: 'assess-mid-listening',
           round: 2,
@@ -951,9 +1012,9 @@ export function assembleGuidedLesson(
           role: 'assessment',
           targetId: t1.id,
           prompt: 'Ouça o trecho cantado e escolha a palavra exata.',
-          rowIndex: a1.rowIndex,
-          originalLine: a1.text,
-          clip: a1.clip,
+          rowIndex: listenAnchor.rowIndex,
+          originalLine: listenAnchor.text,
+          clip: listenAnchor.clip,
           excerptScore: 100,
           excerptBreakdown: [],
           maskedLine: lCloze.maskedLine,
@@ -967,13 +1028,14 @@ export function assembleGuidedLesson(
           phase: 'listening',
           kind: 'listening-cloze',
           role: 'assessment',
-          anchor: a1,
+          anchor: listenAnchor,
           target: t1,
           seed: seed + 211,
           allRows,
           prompt: 'Ouça o trecho cantado e escolha a expressão exata.'
         });
         usedAssessmentAnswers.add(normalizeAnswer(diagListen.answer));
+        usedAssessmentRows.add(diagListen.rowIndex);
         assessmentExercises.push(diagListen);
       }
 
@@ -995,8 +1057,8 @@ export function assembleGuidedLesson(
         answer: a0.text
       });
 
-      // 4. Writing fill (palavra distinta da lacuna de Listening)
-      const writeAnchor = a2;
+      // 4. Writing fill (prioriza âncora não usada em Reading/Listening e palavra distinta)
+      const writeAnchor = pickUnusedAnchor(a2, usedAssessmentRows);
       const wCloze = buildClozeChallenge(
         [{start: writeAnchor.clip.rawStart, text: writeAnchor.text}],
         allRows,
@@ -1007,6 +1069,7 @@ export function assembleGuidedLesson(
         ? {maskedLine: wCloze.maskedLine, answer: wCloze.answer}
         : pickWritingFillFallback(writeAnchor, usedAssessmentAnswers);
       usedAssessmentAnswers.add(normalizeAnswer(fill.answer));
+      usedAssessmentRows.add(writeAnchor.rowIndex);
       assessmentExercises.push({
         id: 'assess-mid-writing',
         round: 2,
@@ -1034,6 +1097,7 @@ export function assembleGuidedLesson(
       );
       if (rCloze) {
         usedAssessmentAnswers.add(normalizeAnswer(rCloze.answer));
+        usedAssessmentRows.add(a0.rowIndex);
         assessmentExercises.push({
           id: 'assess-ind-reading',
           round: 2,
@@ -1052,25 +1116,28 @@ export function assembleGuidedLesson(
           options: rCloze.options
         });
       } else {
-        assessmentExercises.push(
-          buildDiagnosticClozeExercise({
-            id: 'assess-ind-reading',
-            round: 2,
-            phase: 'reading',
-            kind: 'reading-cloze',
-            role: 'assessment',
-            anchor: a0,
-            target: t0,
-            seed: seed + 301,
-            allRows,
-            prompt: 'Leia o verso e selecione a expressão que completa o sentido.'
-          })
-        );
+        const diagRead = buildDiagnosticClozeExercise({
+          id: 'assess-ind-reading',
+          round: 2,
+          phase: 'reading',
+          kind: 'reading-cloze',
+          role: 'assessment',
+          anchor: a0,
+          target: t0,
+          seed: seed + 301,
+          allRows,
+          prompt: 'Leia o verso e selecione a expressão que completa o sentido.'
+        });
+        usedAssessmentAnswers.add(normalizeAnswer(diagRead.answer));
+        usedAssessmentRows.add(diagRead.rowIndex);
+        assessmentExercises.push(diagRead);
       }
 
-      // 2. Listening match anti-cola (linhas inéditas da música) ou fallback listening-cloze
-      const matchOptions = buildUnusedMatchOptions(a1, safeAnchors, allRows, seed + 311);
+      // 2. Listening match anti-cola (evita colidir com Reading quando houver outra âncora)
+      const listenAnchor = pickUnusedAnchor(a1, usedAssessmentRows);
+      const matchOptions = buildUnusedMatchOptions(listenAnchor, safeAnchors, allRows, seed + 311);
       if (matchOptions) {
+        usedAssessmentRows.add(listenAnchor.rowIndex);
         assessmentExercises.push({
           id: 'assess-ind-listening',
           round: 2,
@@ -1079,23 +1146,24 @@ export function assembleGuidedLesson(
           role: 'assessment',
           targetId: t1.id,
           prompt: 'Ouça o trecho cantado e identifique qual frase foi cantada.',
-          rowIndex: a1.rowIndex,
-          originalLine: a1.text,
-          clip: a1.clip,
+          rowIndex: listenAnchor.rowIndex,
+          originalLine: listenAnchor.text,
+          clip: listenAnchor.clip,
           excerptScore: 100,
           excerptBreakdown: [],
-          answer: a1.text,
+          answer: listenAnchor.text,
           options: matchOptions
         });
       } else {
         const lCloze = buildClozeChallenge(
-          [{start: a1.clip.rawStart, text: a1.text}],
+          [{start: listenAnchor.clip.rawStart, text: listenAnchor.text}],
           allRows,
           seed + 311,
           {mode: 'listening', excludedAnswers: usedAssessmentAnswers}
         );
         if (lCloze) {
           usedAssessmentAnswers.add(normalizeAnswer(lCloze.answer));
+          usedAssessmentRows.add(listenAnchor.rowIndex);
           assessmentExercises.push({
             id: 'assess-ind-listening',
             round: 2,
@@ -1104,9 +1172,9 @@ export function assembleGuidedLesson(
             role: 'assessment',
             targetId: t1.id,
             prompt: 'Ouça o trecho cantado e escolha a palavra exata.',
-            rowIndex: a1.rowIndex,
-            originalLine: a1.text,
-            clip: a1.clip,
+            rowIndex: listenAnchor.rowIndex,
+            originalLine: listenAnchor.text,
+            clip: listenAnchor.clip,
             excerptScore: 100,
             excerptBreakdown: [],
             maskedLine: lCloze.maskedLine,
@@ -1114,20 +1182,21 @@ export function assembleGuidedLesson(
             options: lCloze.options
           });
         } else {
-          assessmentExercises.push(
-            buildDiagnosticClozeExercise({
-              id: 'assess-ind-listening',
-              round: 2,
-              phase: 'listening',
-              kind: 'listening-cloze',
-              role: 'assessment',
-              anchor: a1,
-              target: t1,
-              seed: seed + 311,
-              allRows,
-              prompt: 'Ouça o trecho cantado e escolha a expressão exata.'
-            })
-          );
+          const diagListen = buildDiagnosticClozeExercise({
+            id: 'assess-ind-listening',
+            round: 2,
+            phase: 'listening',
+            kind: 'listening-cloze',
+            role: 'assessment',
+            anchor: listenAnchor,
+            target: t1,
+            seed: seed + 311,
+            allRows,
+            prompt: 'Ouça o trecho cantado e escolha a expressão exata.'
+          });
+          usedAssessmentAnswers.add(normalizeAnswer(diagListen.answer));
+          usedAssessmentRows.add(diagListen.rowIndex);
+          assessmentExercises.push(diagListen);
         }
       }
 
@@ -1149,19 +1218,25 @@ export function assembleGuidedLesson(
         answer: a2.text
       });
 
-      // 4. Writing dictation curto (≤ 9 palavras e velocidade ≤ 3.8 pal/s; fallback para writing-fill)
+      // 4. Writing dictation curto (prioriza âncora não usada em Reading/Listening; ≤ 9 pal. e ≤ 3.8 pal/s)
+      const unusedForWrite = safeAnchors.filter(a => !usedAssessmentRows.has(a.rowIndex));
+      const writeCandidates = [
+        ...unusedForWrite,
+        ...[a3, a2, a1, a0].filter(a => !unusedForWrite.some(u => u.rowIndex === a.rowIndex))
+      ];
       const dictationAnchor =
-        [a3, a2, a1, a0].find(a => {
+        writeCandidates.find(a => {
           const wc = a.text.split(/\s+/).filter(Boolean).length;
           const dur = Math.max(0.8, a.clip.rawEnd - a.clip.rawStart);
           return wc >= 4 && wc <= 9 && wc / dur <= 3.8;
         }) ??
-        [a3, a2, a1, a0].find(a => {
+        writeCandidates.find(a => {
           const wc = a.text.split(/\s+/).filter(Boolean).length;
           return wc >= 4 && wc <= 9;
         });
 
       if (dictationAnchor) {
+        usedAssessmentRows.add(dictationAnchor.rowIndex);
         assessmentExercises.push({
           id: 'assess-ind-writing',
           round: 2,
@@ -1177,15 +1252,17 @@ export function assembleGuidedLesson(
           answer: dictationAnchor.text
         });
       } else {
+        const writeAnchor = pickUnusedAnchor(a3, usedAssessmentRows);
         const wCloze = buildClozeChallenge(
-          [{start: a3.clip.rawStart, text: a3.text}],
+          [{start: writeAnchor.clip.rawStart, text: writeAnchor.text}],
           allRows,
           seed + 331,
           {mode: 'listening', excludedAnswers: usedAssessmentAnswers}
         );
         const fill = wCloze
           ? {maskedLine: wCloze.maskedLine, answer: wCloze.answer}
-          : pickWritingFillFallback(a3, usedAssessmentAnswers);
+          : pickWritingFillFallback(writeAnchor, usedAssessmentAnswers);
+        usedAssessmentRows.add(writeAnchor.rowIndex);
         assessmentExercises.push({
           id: 'assess-ind-writing',
           round: 2,
@@ -1193,9 +1270,9 @@ export function assembleGuidedLesson(
           kind: 'writing-fill',
           role: 'assessment',
           prompt: 'Ouça o trecho e escreva a palavra exata que completa o verso.',
-          rowIndex: a3.rowIndex,
-          originalLine: a3.text,
-          clip: a3.clip,
+          rowIndex: writeAnchor.rowIndex,
+          originalLine: writeAnchor.text,
+          clip: writeAnchor.clip,
           excerptScore: 100,
           excerptBreakdown: [],
           maskedLine: fill.maskedLine,
@@ -1205,8 +1282,21 @@ export function assembleGuidedLesson(
     }
   }
 
+  const normChunkKey = (value: string): string =>
+    value
+      .replace(/[\u2018\u2019\u02BC]/g, "'")
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+
   const maxScenarios = scaffoldingLevel === 'beginner' ? 1 : 2;
-  const transferScenarios: TransferScenario[] = content.transferScenarios.slice(0, maxScenarios);
+  const focusedChunkKeys = new Set(focusedTargets.map(t => normChunkKey(t.chunk)));
+  const matchingScenarios = content.transferScenarios.filter(s =>
+    focusedChunkKeys.has(normChunkKey(s.targetChunk))
+  );
+  const transferScenarios: TransferScenario[] = (
+    matchingScenarios.length > 0 ? matchingScenarios : content.transferScenarios
+  ).slice(0, maxScenarios);
 
   return {
     version: 1,
@@ -1281,13 +1371,22 @@ function buildHeuristicTarget(
   } else if (cloze) {
     chunk = cloze.answer;
     kind = chunk.includes("'") ? 'contraction_reduction' : 'grammar_pattern';
+    const fallbackWords = ['stay', 'wait', 'move', 'look'].filter(
+      w => w.toLowerCase() !== chunk.toLowerCase()
+    );
     const others = cloze.options.filter(o => o.toLowerCase() !== chunk.toLowerCase());
-    distractorTexts = [others[0] || 'stay', others[1] || 'wait'];
+    const d0 = others[0] || fallbackWords[0];
+    const d1 =
+      others[1] || fallbackWords.find(w => w.toLowerCase() !== d0.toLowerCase()) || fallbackWords[1];
+    distractorTexts = [d0, d1];
   } else {
     const words = anchor.text.split(/\s+/).filter(Boolean);
     chunk = (words.find(w => w.length >= 4) || words[0] || anchor.text).replace(/^[^A-Za-z']+|[^A-Za-z']+$/g, '');
     kind = chunk.includes("'") ? 'contraction_reduction' : 'grammar_pattern';
-    distractorTexts = ['stay', 'wait'];
+    const fallbackWords = ['stay', 'wait', 'move', 'look'].filter(
+      w => w.toLowerCase() !== chunk.toLowerCase()
+    );
+    distractorTexts = [fallbackWords[0], fallbackWords[1]];
   }
 
   const visualChunks = splitVisualChunks(anchor.text);
